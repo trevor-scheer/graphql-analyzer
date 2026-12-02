@@ -11,8 +11,8 @@ use crate::types::{
 use rmcp::handler::server::tool::{ToolCallContext, ToolRouter};
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{
-    CallToolRequestParams, CallToolResult, Content, Implementation, ListToolsResult,
-    PaginatedRequestParams, ServerCapabilities, ServerInfo,
+    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
+    ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig,
 };
 use rmcp::schemars::JsonSchema;
 use rmcp::service::RequestContext;
@@ -111,7 +111,7 @@ impl GraphQLToolRouter {
             project: params.0.project,
         });
         let json = serde_json::to_string(&result).unwrap_or_else(|_| "{}".to_string());
-        Ok(CallToolResult::success(vec![Content::text(json)]))
+        Ok(CallToolResult::success(vec![ContentBlock::text(json)]))
     }
 
     #[tool(
@@ -129,7 +129,7 @@ impl GraphQLToolRouter {
             params.0.project.as_deref(),
         );
         let json = serde_json::to_string(&result).unwrap_or_else(|_| "{}".to_string());
-        Ok(CallToolResult::success(vec![Content::text(json)]))
+        Ok(CallToolResult::success(vec![ContentBlock::text(json)]))
     }
 
     #[tool(
@@ -144,7 +144,7 @@ impl GraphQLToolRouter {
             .map(|(name, is_loaded)| serde_json::json!({"name": name, "is_loaded": is_loaded}))
             .collect();
         let json = serde_json::to_string(&result).unwrap_or_else(|_| "[]".to_string());
-        Ok(CallToolResult::success(vec![Content::text(json)]))
+        Ok(CallToolResult::success(vec![ContentBlock::text(json)]))
     }
 
     #[tool(
@@ -158,7 +158,7 @@ impl GraphQLToolRouter {
         let mut service = self.service.lock().await;
         let result = service.load_project(&params.0.project);
         let json = serde_json::to_string(&result).unwrap_or_else(|_| "{}".to_string());
-        Ok(CallToolResult::success(vec![Content::text(json)]))
+        Ok(CallToolResult::success(vec![ContentBlock::text(json)]))
     }
 
     #[tool(
@@ -169,7 +169,7 @@ impl GraphQLToolRouter {
         let service = self.service.lock().await;
         let result = service.project_diagnostics();
         let json = serde_json::to_string(&result).unwrap_or_else(|_| "{}".to_string());
-        Ok(CallToolResult::success(vec![Content::text(json)]))
+        Ok(CallToolResult::success(vec![ContentBlock::text(json)]))
     }
 
     #[tool(
@@ -190,9 +190,9 @@ impl GraphQLToolRouter {
         match result {
             Some(locations) => {
                 let json = serde_json::to_string(&locations).unwrap_or_else(|_| "{}".to_string());
-                Ok(CallToolResult::success(vec![Content::text(json)]))
+                Ok(CallToolResult::success(vec![ContentBlock::text(json)]))
             }
-            None => Ok(CallToolResult::success(vec![Content::text(
+            None => Ok(CallToolResult::success(vec![ContentBlock::text(
                 r#"{"locations":[],"count":0}"#,
             )])),
         }
@@ -217,9 +217,9 @@ impl GraphQLToolRouter {
         match result {
             Some(locations) => {
                 let json = serde_json::to_string(&locations).unwrap_or_else(|_| "{}".to_string());
-                Ok(CallToolResult::success(vec![Content::text(json)]))
+                Ok(CallToolResult::success(vec![ContentBlock::text(json)]))
             }
-            None => Ok(CallToolResult::success(vec![Content::text(
+            None => Ok(CallToolResult::success(vec![ContentBlock::text(
                 r#"{"locations":[],"count":0}"#,
             )])),
         }
@@ -243,9 +243,9 @@ impl GraphQLToolRouter {
         match result {
             Some(hover) => {
                 let json = serde_json::to_string(&hover).unwrap_or_else(|_| "{}".to_string());
-                Ok(CallToolResult::success(vec![Content::text(json)]))
+                Ok(CallToolResult::success(vec![ContentBlock::text(json)]))
             }
-            None => Ok(CallToolResult::success(vec![Content::text(
+            None => Ok(CallToolResult::success(vec![ContentBlock::text(
                 r#"{"contents":"No hover information available"}"#,
             )])),
         }
@@ -264,9 +264,9 @@ impl GraphQLToolRouter {
         match result {
             Some(symbols) => {
                 let json = serde_json::to_string(&symbols).unwrap_or_else(|_| "{}".to_string());
-                Ok(CallToolResult::success(vec![Content::text(json)]))
+                Ok(CallToolResult::success(vec![ContentBlock::text(json)]))
             }
-            None => Ok(CallToolResult::success(vec![Content::text(
+            None => Ok(CallToolResult::success(vec![ContentBlock::text(
                 r#"{"symbols":[],"count":0}"#,
             )])),
         }
@@ -285,9 +285,9 @@ impl GraphQLToolRouter {
         match result {
             Some(symbols) => {
                 let json = serde_json::to_string(&symbols).unwrap_or_else(|_| "{}".to_string());
-                Ok(CallToolResult::success(vec![Content::text(json)]))
+                Ok(CallToolResult::success(vec![ContentBlock::text(json)]))
             }
-            None => Ok(CallToolResult::success(vec![Content::text(
+            None => Ok(CallToolResult::success(vec![ContentBlock::text(
                 r#"{"symbols":[],"count":0}"#,
             )])),
         }
@@ -311,9 +311,9 @@ impl GraphQLToolRouter {
         match result {
             Some(completions) => {
                 let json = serde_json::to_string(&completions).unwrap_or_else(|_| "{}".to_string());
-                Ok(CallToolResult::success(vec![Content::text(json)]))
+                Ok(CallToolResult::success(vec![ContentBlock::text(json)]))
             }
-            None => Ok(CallToolResult::success(vec![Content::text(
+            None => Ok(CallToolResult::success(vec![ContentBlock::text(
                 r#"{"items":[],"count":0}"#,
             )])),
         }
@@ -332,9 +332,9 @@ impl GraphQLToolRouter {
         match result {
             Some(diagnostics) => {
                 let json = serde_json::to_string(&diagnostics).unwrap_or_else(|_| "{}".to_string());
-                Ok(CallToolResult::success(vec![Content::text(json)]))
+                Ok(CallToolResult::success(vec![ContentBlock::text(json)]))
             }
-            None => Ok(CallToolResult::success(vec![Content::text(
+            None => Ok(CallToolResult::success(vec![ContentBlock::text(
                 r#"{"file":"","diagnostics":[]}"#,
             )])),
         }
@@ -353,9 +353,9 @@ impl GraphQLToolRouter {
         match result {
             Some(types) => {
                 let json = serde_json::to_string(&types).unwrap_or_else(|_| "{}".to_string());
-                Ok(CallToolResult::success(vec![Content::text(json)]))
+                Ok(CallToolResult::success(vec![ContentBlock::text(json)]))
             }
-            None => Ok(CallToolResult::success(vec![Content::text(
+            None => Ok(CallToolResult::success(vec![ContentBlock::text(
                 r#"{"types":[],"count":0,"stats":{"objects":0,"interfaces":0,"unions":0,"enums":0,"scalars":0,"input_objects":0,"total_fields":0,"directives":0}}"#,
             )])),
         }
@@ -374,9 +374,9 @@ impl GraphQLToolRouter {
         match result {
             Some(info) => {
                 let json = serde_json::to_string(&info).unwrap_or_else(|_| "{}".to_string());
-                Ok(CallToolResult::success(vec![Content::text(json)]))
+                Ok(CallToolResult::success(vec![ContentBlock::text(json)]))
             }
-            None => Ok(CallToolResult::success(vec![Content::text(format!(
+            None => Ok(CallToolResult::success(vec![ContentBlock::text(format!(
                 r#"{{"error":"Type '{}' not found"}}"#,
                 params.0.type_name
             ))])),
@@ -396,9 +396,9 @@ impl GraphQLToolRouter {
         match result {
             Some(sdl) => {
                 let json = serde_json::to_string(&sdl).unwrap_or_else(|_| "{}".to_string());
-                Ok(CallToolResult::success(vec![Content::text(json)]))
+                Ok(CallToolResult::success(vec![ContentBlock::text(json)]))
             }
-            None => Ok(CallToolResult::success(vec![Content::text(
+            None => Ok(CallToolResult::success(vec![ContentBlock::text(
                 r#"{"sdl":"","type_count":0}"#,
             )])),
         }
@@ -417,9 +417,9 @@ impl GraphQLToolRouter {
         match result {
             Some(ops) => {
                 let json = serde_json::to_string(&ops).unwrap_or_else(|_| "{}".to_string());
-                Ok(CallToolResult::success(vec![Content::text(json)]))
+                Ok(CallToolResult::success(vec![ContentBlock::text(json)]))
             }
-            None => Ok(CallToolResult::success(vec![Content::text(
+            None => Ok(CallToolResult::success(vec![ContentBlock::text(
                 r#"{"operations":[],"count":0}"#,
             )])),
         }
@@ -441,9 +441,9 @@ impl GraphQLToolRouter {
         match result {
             Some(complexity) => {
                 let json = serde_json::to_string(&complexity).unwrap_or_else(|_| "{}".to_string());
-                Ok(CallToolResult::success(vec![Content::text(json)]))
+                Ok(CallToolResult::success(vec![ContentBlock::text(json)]))
             }
-            None => Ok(CallToolResult::success(vec![Content::text(
+            None => Ok(CallToolResult::success(vec![ContentBlock::text(
                 r#"{"operations":[],"count":0}"#,
             )])),
         }
@@ -463,9 +463,9 @@ impl GraphQLToolRouter {
             Ok(introspection) => {
                 let json =
                     serde_json::to_string(&introspection).unwrap_or_else(|_| "{}".to_string());
-                Ok(CallToolResult::success(vec![Content::text(json)]))
+                Ok(CallToolResult::success(vec![ContentBlock::text(json)]))
             }
-            Err(e) => Ok(CallToolResult::success(vec![Content::text(format!(
+            Err(e) => Ok(CallToolResult::success(vec![ContentBlock::text(format!(
                 r#"{{"error":"{e}"}}"#
             ))])),
         }
@@ -496,8 +496,8 @@ async fn run_introspection(
 }
 
 impl ServerHandler for GraphQLToolRouter {
-    fn get_info(&self) -> ServerInfo {
-        ServerInfo::new(ServerCapabilities::builder().enable_tools().build())
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new(
                 "graphql-mcp",
                 env!("CARGO_PKG_VERSION"),
@@ -525,6 +525,7 @@ impl ServerHandler for GraphQLToolRouter {
             tools: self.tool_router.list_all(),
             next_cursor: None,
             meta: None,
+            ..Default::default()
         }))
     }
 
@@ -532,7 +533,7 @@ impl ServerHandler for GraphQLToolRouter {
         &self,
         request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
-    ) -> Result<CallToolResult, McpError> {
+    ) -> Result<CallToolResponse, McpError> {
         let tool_call_context = ToolCallContext::new(self, request, context);
         self.tool_router.call(tool_call_context).await
     }
