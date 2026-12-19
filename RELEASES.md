@@ -29,16 +29,6 @@ Two packages bundle multiple files under one version:
   (`@graphql-analyzer/core-<triple>`) together. npm's `optionalDependencies`
   resolution requires exact-version pins between them, so they move in lockstep.
 
-## Alpha phase
-
-`knope.toml` sets `prerelease_label = "alpha"`. All npm releases are tagged
-`alpha` on the registry; consumers opt in via `npm install @graphql-analyzer/foo@alpha`.
-
-Graduating out of alpha:
-
-1. Remove `prerelease_label = "alpha"` from `knope.toml`.
-2. Drop `--tag alpha` from the npm publish steps in `release.yml`.
-
 ## Supported platforms
 
 Rust binaries (CLI, LSP, MCP) and the `@graphql-analyzer/core` native addon build for:
@@ -135,7 +125,7 @@ The binding is scoped to the workflow file, not to individual jobs — so the
 same binding authorizes `publish-vscode`, `publish-openvsx`, and `publish-npm`.
 
 The `publish-npm` job sets `permissions: id-token: write` and runs
-`npm publish --provenance --access public --tag alpha` for every package. npm
+`npm publish --provenance --access public` for every package. npm
 verifies the OIDC token against the registered binding before accepting the
 publish.
 
@@ -208,7 +198,7 @@ Install from the Marketplace (`graphql-analyzer.graphql-analyzer`) or Open VSX.
 ### ESLint plugin
 
 ```sh
-npm install --save-dev @graphql-analyzer/eslint-plugin@alpha
+npm install --save-dev @graphql-analyzer/eslint-plugin
 ```
 
 ## Troubleshooting

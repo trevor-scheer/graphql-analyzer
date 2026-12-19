@@ -9,10 +9,16 @@ Plugin name, rule names, message text, source positions, and `messageId`
 values all match the upstream plugin where the rule is shared. CI enforces
 this with a parity test that fails on any unexplained drift.
 
-This page documents what to change in your project, what is structurally
-identical, and what behaviors still diverge during the alpha.
+If you're removing ESLint, [install the CLI](/graphql-analyzer/getting-started/installation/#cli)
+and [configure GraphQL lint rules](/graphql-analyzer/linting/configuration/) in
+`.graphqlrc.yml`. Run [`graphql check`](/graphql-analyzer/cli/check/) alongside
+Oxlint to validate and lint GraphQL. The CLI runs independently of Oxlint.
 
-## TL;DR
+## Migrating within ESLint
+
+Check the [plugin requirements](/graphql-analyzer/linting/eslint-plugin/#requirements)
+before migrating. If you use ESLint 10, install version 0.1.5 or later of
+`@graphql-analyzer/eslint-plugin`.
 
 For most projects, migration is two find-and-replace passes:
 
@@ -91,7 +97,7 @@ configs:
 - `unique-names` — enforces project-wide uniqueness of operation/fragment
   names (useful for persisted-queries setups).
 
-## Known limitations during alpha
+## Known limitations
 
 - **ESLint legacy config (`.eslintrc.*`) is not supported.** Flat config
   only.
