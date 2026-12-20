@@ -41,19 +41,55 @@ pub fn lint_file(
     source: String,
     overrides_json: Option<String>,
 ) -> napi::Result<Vec<JsDiagnostic>> {
-    let overrides =
-        match overrides_json {
-            Some(s) if !s.is_empty() => Some(
-                serde_json::from_str::<
-                    std::collections::HashMap<String, graphql_linter::LintRuleConfig>,
-                >(&s)
-                .map_err(|e| napi::Error::from_reason(format!("invalid overrides: {e}")))?,
-            ),
-            _ => None,
-        };
     let mut host = host::get_host().lock();
-    let diagnostics = host.lint_file(&path, &source, overrides);
+    let diagnostics = host.lint_file(&path, &source, parse_overrides(overrides_json)?);
     Ok(diagnostics.into_iter().map(JsDiagnostic::from).collect())
+}
+
+fn parse_overrides(
+    json: Option<String>,
+) -> napi::Result<Option<std::collections::HashMap<String, graphql_linter::LintRuleConfig>>> {
+    json.filter(|s| !s.is_empty())
+        .map(|s| serde_json::from_str(&s))
+        .transpose()
+        .map_err(|e| napi::Error::from_reason(format!("invalid overrides: {e}")))
+}
+
+/// An isolated analyzer for the files loaded from one GraphQL config.
+#[napi]
+pub struct GraphqlProject {
+    host: host::NapiAnalysisHost,
+}
+
+#[napi]
+impl GraphqlProject {
+    #[napi(constructor)]
+    pub fn new(directory: String) -> napi::Result<Self> {
+        let config = graphql_config::find_config(std::path::Path::new(&directory))
+            .map_err(|e| napi::Error::from_reason(e.to_string()))?
+            .ok_or_else(|| {
+                napi::Error::from_reason(format!(
+                    "No GraphQL config found in {directory} or its parents"
+                ))
+            })?;
+        let host = host::NapiAnalysisHost::configured(&config).map_err(|e| {
+            napi::Error::from_reason(format!("Cannot load {}: {e}", config.display()))
+        })?;
+        Ok(Self { host })
+    }
+
+    #[napi]
+    pub fn lint_file(
+        &mut self,
+        path: String,
+        source: String,
+        overrides_json: Option<String>,
+    ) -> napi::Result<Vec<JsDiagnostic>> {
+        let diagnostics = self
+            .host
+            .lint_file(&path, &source, parse_overrides(overrides_json)?);
+        Ok(diagnostics.into_iter().map(JsDiagnostic::from).collect())
+    }
 }
 
 #[napi]
