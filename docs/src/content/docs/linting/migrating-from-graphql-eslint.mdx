@@ -64,10 +64,7 @@ GraphQL ESLint's wording.
 ```js
 const rules = {
   ...graphqlPlugin.configs["flat/operations-recommended"].rules,
-  "@graphql-analyzer/known-directives": [
-    "warn",
-    { ignoreClientDirectives: ["@defer", "@stream"] },
-  ],
+  "@graphql-analyzer/known-directives": ["warn", { ignoreClientDirectives: ["@defer", "@stream"] }],
 };
 ```
 
