@@ -1109,6 +1109,32 @@ query GetUser {
         use super::*;
 
         #[test]
+        fn magic_comment_extracts_standalone_document_without_relay_tags() {
+            let config = resolve_for_documents(Some(&serde_json::json!({
+                "modules": [{ "name": "graphql-modules", "identifier": "gql" }],
+                "globalGqlIdentifierName": false
+            })));
+            let source = r"import { graphql } from 'react-relay';
+import { gql } from 'graphql-modules';
+/* GraphQL */ `query Client { hello }`;
+graphql`query Relay { hello }`;
+gql`query Server { hello }`;
+";
+            let blocks =
+                extract_from_source(source, Language::TypeScript, &config, "client.ts").unwrap();
+
+            assert_eq!(blocks.len(), 2);
+            assert_eq!(blocks[0].source, "query Client { hello }");
+            assert_eq!(
+                blocks[0].location.offset,
+                source.find("query Client").unwrap()
+            );
+            assert_eq!(blocks[0].location.range.start, Position::new(2, 15));
+            assert_eq!(blocks[0].tag_name, None);
+            assert_eq!(blocks[1].source, "query Server { hello }");
+        }
+
+        #[test]
         fn test_extract_tagged_template_with_import() {
             let source = r"
 import { gql } from 'graphql-tag';
