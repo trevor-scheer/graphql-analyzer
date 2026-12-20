@@ -17,8 +17,10 @@ Install the plugin and its GraphQL peer dependency:
 npm install --save-dev @graphql-analyzer/eslint-plugin graphql@^16.5.0
 ```
 
-Supports ESLint 8.40+, 9.x, and 10.x with flat config. Use a Node.js version
-supported by your ESLint version; the native addon supports Node.js 18+.
+The plugin requires Node.js 18+, ESLint flat config (8.40+, 9.x or 10.x)
+and `graphql` version `^16.5.0`. For ESLint 10, use plugin version 0.1.5
+or later and check [ESLint 10’s Node.js requirements](https://eslint.org/docs/latest/use/migrate-to-10.0.0#drop-old-node).
+
 npm installs the native addon for your platform through optional dependencies.
 
 ## Use native rules

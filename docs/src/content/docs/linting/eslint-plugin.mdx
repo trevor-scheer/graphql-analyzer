@@ -14,10 +14,9 @@ before replacing an existing GraphQL-ESLint setup.
 
 ## Install
 
-The plugin supports ESLint 8.40+, 9.x, and 10.x with flat config, and requires
-`graphql` version `^16.5.0`. Use a Node.js version supported by your ESLint
-version; the native addon supports Node.js 18+. Install the plugin and its
-GraphQL peer dependency:
+The plugin requires Node.js 18+, ESLint flat config (8.40+, 9.x or 10.x)
+and `graphql` version `^16.5.0`. For ESLint 10, use plugin version 0.1.5
+or later and check [ESLint 10’s Node.js requirements](https://eslint.org/docs/latest/use/migrate-to-10.0.0#drop-old-node).
 
 ```sh
 npm install --save-dev @graphql-analyzer/eslint-plugin graphql@^16.5.0
@@ -209,10 +208,9 @@ Fixes that cross interpolation gaps or could change host literal syntax are
 suppressed. Do not assume every JavaScript string containing GraphQL can be
 extracted or safely fixed.
 
-Native embedded checks use the native extractor on the physical file. Its
-supported forms are narrower: recognized imported tags are supported, while
-interpolated templates and GraphQL magic comments are not. Compatibility
-processor support for a form does not imply native-rule support for that form.
+Native embedded checks use the native extractor on the physical file. It
+recognizes configured tags and static literals marked with `/* GraphQL */`.
+The native extractor skips interpolated templates.
 
 ## Choose native-only mode
 

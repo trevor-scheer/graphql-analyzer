@@ -68,13 +68,13 @@ jobs:
 
       - name: Rust cache
         if: ${{ !matrix.cross }}
-        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: "release-${{ matrix.target }}"
 
       - name: Install cross
         if: matrix.cross
-        uses: taiki-e/install-action@73ff0d79dade71b9d7f130b725516dec144ca4e7 # cross
+        uses: taiki-e/install-action@842b69b1173e2793b09a738328216224b3d3129b # cross
         with:
           tool: cross
 
@@ -243,12 +243,12 @@ jobs:
         run: rustup target add ${{ matrix.target }}
 
       - name: Rust cache
-        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: "release-core-${{ matrix.target }}"
 
       - name: Setup mise + pnpm
-        uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db # v3
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           experimental: true
 
@@ -404,15 +404,7 @@ jobs:
 
   # Publish @graphql-analyzer/* packages to npm.
   #
-  # Order matters: platform stubs must publish first because the dispatcher pins
-  # them via exact-version optionalDependencies; @graphql-analyzer/eslint-plugin
-  # publishes last because it depends on @graphql-analyzer/core. Each step is
-  # idempotent (`npm view` short-circuits already-published versions) so a
-  # partial failure can be recovered by re-running the workflow.
-  #
-  # OIDC trusted publishing: no NPM_TOKEN required. Each of the 7 published
-  # package names must have npmjs.com → trusted publisher → this repo +
-  # release.yml + publish-npm job bound on the registry.
+  # Each package must have this workflow configured as a trusted publisher on npm.
   publish-npm:
     needs: [check-release, build-core, release]
     if: needs.check-release.outputs.should_release == 'true'
@@ -457,17 +449,19 @@ jobs:
         run: pnpm exec napi artifacts --output-dir ../../napi-artifacts
 
       - name: Confirm publish layout
-        run: find packages/core packages/eslint-plugin -type f \( -name "*.node" -o -name "index.js" -o -name "index.d.ts" -o -name "package.json" \) -not -path "*/node_modules/*" | sort
+        run: find packages/core packages/eslint-plugin packages/oxlint-plugin -type f \( -name "*.node" -o -name "index.js" -o -name "index.d.ts" -o -name "package.json" \) -not -path "*/node_modules/*" | sort
 
       # eslint-plugin's TS imports the dispatcher's index.d.ts, so the dispatcher
       # files (downloaded above) must be in place before tsc runs.
       - name: Build @graphql-analyzer/eslint-plugin
         run: pnpm --filter @graphql-analyzer/eslint-plugin run build
 
-      - name: Publish @graphql-analyzer/core platform stubs
+      # Publish dependencies first. The dispatcher pins the platform stubs,
+      # and both plugins pin the dispatcher to an exact version.
+      - name: Publish native packages and lint plugins
         run: |
           set -euo pipefail
-          for dir in packages/core/npm/*/; do
+          for dir in packages/core/npm/*/ packages/core/ packages/eslint-plugin/ packages/oxlint-plugin/; do
             name=$(node -p "require('./${dir}package.json').name")
             version=$(node -p "require('./${dir}package.json').version")
             if npm view "${name}@${version}" version >/dev/null 2>&1; then
@@ -478,30 +472,6 @@ jobs:
             (cd "$dir" && npm publish --provenance --access public)
             echo "::endgroup::"
           done
-
-      - name: Publish @graphql-analyzer/core
-        working-directory: packages/core
-        run: |
-          set -euo pipefail
-          name=$(node -p "require('./package.json').name")
-          version=$(node -p "require('./package.json').version")
-          if npm view "${name}@${version}" version >/dev/null 2>&1; then
-            echo "${name}@${version} already published — skipping"
-            exit 0
-          fi
-          npm publish --provenance --access public
-
-      - name: Publish @graphql-analyzer/eslint-plugin
-        working-directory: packages/eslint-plugin
-        run: |
-          set -euo pipefail
-          name=$(node -p "require('./package.json').name")
-          version=$(node -p "require('./package.json').version")
-          if npm view "${name}@${version}" version >/dev/null 2>&1; then
-            echo "${name}@${version} already published — skipping"
-            exit 0
-          fi
-          npm publish --provenance --access public
 
   # Update the Homebrew tap formula with the new CLI version
   update-homebrew-formula:

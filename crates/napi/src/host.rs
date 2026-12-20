@@ -13,8 +13,18 @@ struct ProjectState {
     known_files: HashMap<PathBuf, KnownFile>,
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum FileScope {
+    /// ESLint processors can submit virtual documents outside the configured globs.
+    #[default]
+    AllowVirtual,
+    /// Oxlint visits ordinary JS/TS files too. Only check loaded GraphQL sources.
+    Configured,
+}
+
 #[derive(Default)]
 pub struct NapiAnalysisHost {
+    scope: FileScope,
     projects: Vec<ProjectState>,
     workspace_root: PathBuf,
 }
@@ -72,21 +82,32 @@ impl NapiAnalysisHost {
 
     pub fn init_from_config(&mut self, config_path: &Path) -> anyhow::Result<()> {
         self.reset();
+        *self = Self::from_config(config_path, FileScope::AllowVirtual)?;
+        Ok(())
+    }
+
+    pub fn configured(config_path: &Path) -> anyhow::Result<Self> {
+        Self::from_config(config_path, FileScope::Configured)
+    }
+
+    fn from_config(config_path: &Path, scope: FileScope) -> anyhow::Result<Self> {
         let config = graphql_config::load_config(config_path)?;
         let base_dir = canonicalize_or(config_path.parent().unwrap_or_else(|| Path::new(".")));
         let projects = config
             .projects()
             .map(|(name, project)| {
-                ProjectState::load(project, &base_dir)
+                ProjectState::load(project, &base_dir, scope)
                     .map_err(|e| anyhow::anyhow!("Invalid project '{name}': {e}"))
             })
             .collect::<anyhow::Result<Vec<_>>>()?;
         if projects.is_empty() {
             anyhow::bail!("No projects found in config");
         }
-        self.projects = projects;
-        self.workspace_root = base_dir;
-        Ok(())
+        Ok(Self {
+            scope,
+            projects,
+            workspace_root: base_dir,
+        })
     }
 
     pub fn extract_config(&self) -> graphql_extract::ExtractConfig {
@@ -102,7 +123,7 @@ impl NapiAnalysisHost {
         &mut self,
         path: &str,
         source: &str,
-        overrides: Option<std::collections::HashMap<String, graphql_linter::LintRuleConfig>>,
+        overrides: Option<HashMap<String, graphql_linter::LintRuleConfig>>,
         skip_eslint_suppressions: bool,
     ) -> anyhow::Result<Vec<graphql_ide::Diagnostic>> {
         let canonical = canonicalize_or(Path::new(path));
@@ -112,10 +133,18 @@ impl NapiAnalysisHost {
         };
         let project = &mut self.projects[project_idx];
 
-        project.refresh_dependencies(&self.workspace_root)?;
+        match self.scope {
+            FileScope::Configured if !project.known_files.contains_key(&canonical) => {
+                return Ok(Vec::new());
+            }
+            // Oxlint runs on a single project snapshot. ESLint keeps its host
+            // alive across edits and must invalidate dependencies between calls.
+            FileScope::Configured => {}
+            FileScope::AllowVirtual => project.refresh_dependencies(&self.workspace_root)?,
+        }
         let file_path = project.update_source(&canonical, source);
 
-        // ESLint options apply only to this call; later files keep the project config.
+        // Rule options apply only to this call; later files keep the project config.
         let restore = if let Some(overrides) = overrides.filter(|m| !m.is_empty()) {
             let original = project.host.lint_config();
             let merged = (*original).clone().with_overrides(overrides);
@@ -149,6 +178,9 @@ impl NapiAnalysisHost {
                 return Some(idx);
             }
         }
+        if self.scope == FileScope::Configured {
+            return None;
+        }
         let unconstrained: Vec<usize> = self
             .projects
             .iter()
@@ -168,7 +200,11 @@ impl NapiAnalysisHost {
 }
 
 impl ProjectState {
-    fn load(project: &graphql_config::ProjectConfig, base_dir: &Path) -> anyhow::Result<Self> {
+    fn load(
+        project: &graphql_config::ProjectConfig,
+        base_dir: &Path,
+        scope: FileScope,
+    ) -> anyhow::Result<Self> {
         let mut state = Self {
             config: project.clone(),
             host: AnalysisHost::new(),
@@ -187,6 +223,16 @@ impl ProjectState {
         state.host.set_extract_config(extract_config);
 
         let schema_result = state.host.load_schemas_from_config(project, base_dir)?;
+        if scope == FileScope::Configured {
+            anyhow::ensure!(
+                schema_result.pending_introspections.is_empty(),
+                "Remote introspection required. Use a local schema."
+            );
+            anyhow::ensure!(
+                !schema_result.has_no_user_schema(),
+                "No local schema files loaded"
+            );
+        }
         let resolved_schema = project
             .resolved_schema()
             .map(|path| canonicalize_or(&base_dir.join(path)));
@@ -215,7 +261,7 @@ impl ProjectState {
     }
 
     fn remember_file(&mut self, path: &Path, language: Language, document_kind: DocumentKind) {
-        let file_path = FilePath::from_path(path);
+        let file_path = FilePath::new(graphql_ide::path_to_file_uri(path));
         let disk_source = std::fs::read_to_string(path).ok();
         let registered_source = self.host.snapshot().file_content(&file_path);
         let transformed = registered_source != disk_source;
@@ -311,7 +357,7 @@ impl ProjectState {
                     (path.clone(), file)
                 })
                 .collect();
-            let mut refreshed = Self::load(&self.config, base_dir)?;
+            let mut refreshed = Self::load(&self.config, base_dir, FileScope::AllowVirtual)?;
             refreshed.known_files.extend(missing);
             for (path, file, source) in overlays {
                 refreshed.known_files.entry(path.clone()).or_insert(file);

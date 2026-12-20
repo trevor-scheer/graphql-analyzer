@@ -9,7 +9,21 @@ GraphQL-ESLint names, but configuration, validation-rule exports, and autofix
 coverage still differ. Check those differences before removing the upstream
 plugin.
 
+## Moving to Oxlint
+
+For operations and schema definitions embedded in JavaScript or TypeScript,
+use the [Oxlint plugin](/graphql-analyzer/linting/oxlint-plugin/).
+Enable `graphql-analyzer/validation` for syntax and schema checks, then
+choose the lint rules you want.
+
+For standalone `.graphql` and `.gql` files, [install the CLI](/graphql-analyzer/getting-started/installation/#cli)
+and run [`graphql check`](/graphql-analyzer/cli/check/) alongside Oxlint.
+The CLI checks all files in your GraphQL project, including embedded documents.
+
 ## Update the parser and rule registration
+
+Check the [plugin requirements](/graphql-analyzer/linting/eslint-plugin/#install)
+before migrating.
 
 Install the plugin and its GraphQL peer dependency:
 
@@ -136,7 +150,7 @@ Other differences to check include:
   exposed where the analyzer provides them. Custom-rule fixes and suggestions
   work through ESLint, with unsafe embedded edits suppressed.
 - Compatible embedded extraction supports more forms than native extraction.
-  Native interpolated templates and GraphQL magic comments are unsupported.
+  Native extraction supports static `/* GraphQL */` literals and skips interpolated templates.
 - Vue and Svelte extraction require TypeScript 5 or 6's runtime API, in addition
   to their framework loader dependencies. TypeScript 7 alone is insufficient.
 - Native dependency refresh covers known files. New schema files matching

@@ -18,12 +18,12 @@
     "fmt:check": "oxfmt --check ."
   },
   "devDependencies": {
-    "oxfmt": "^0.72.0",
+    "oxfmt": "^0.81.0",
     "oxlint": "^1.51.0",
-    "pkg-pr-new": "0.0.91",
+    "pkg-pr-new": "0.0.95",
     "typescript": "^7.0.1-rc"
   },
-  "packageManager": "pnpm@10.34.6",
+  "packageManager": "pnpm@10.34.9",
   "pnpm": {
     "onlyBuiltDependencies": [
       "@vscode/vsce-sign",
