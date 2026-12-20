@@ -9,10 +9,16 @@
     "directory": "packages/oxlint-plugin"
   },
   "files": [
-    "index.js"
+    "index.js",
+    "project.js",
+    "custom-rules.js",
+    "custom-rules.d.ts"
   ],
   "type": "module",
-  "exports": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./custom-rules": "./custom-rules.js"
+  },
   "publishConfig": {
     "access": "public"
   },
@@ -23,7 +29,21 @@
     "@graphql-analyzer/core": "0.1.3"
   },
   "devDependencies": {
+    "@graphql-analyzer/custom-rules": "workspace:*",
+    "graphql": "^16.5.0",
     "oxlint": "^1.96.0"
+  },
+  "peerDependencies": {
+    "@graphql-analyzer/custom-rules": "^0.1.0-alpha.0",
+    "graphql": "^16.5.0"
+  },
+  "peerDependenciesMeta": {
+    "@graphql-analyzer/custom-rules": {
+      "optional": true
+    },
+    "graphql": {
+      "optional": true
+    }
   },
   "engines": {
     "node": "^20.19.0 || >=22.12.0"

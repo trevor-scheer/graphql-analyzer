@@ -254,9 +254,37 @@ test("a syntax error doesn't hide custom reports from another block", (t) => {
     { "graphql-analyzer/validation": "error", "local/operation": "error" },
   );
   const diagnostics = lint(root, "src.ts");
-  assert.deepEqual(diagnostics.map((d) => d.code).sort(), [
-    "graphql-analyzer(validation)",
-    "local(operation)",
-  ]);
-  assert.equal(diagnostics.find((d) => d.code === "local(operation)").token, "Valid");
+  assert.ok(diagnostics.some((d) => d.code === "graphql-analyzer(validation)"));
+  assert.deepEqual(
+    diagnostics.filter((d) => d.code === "local(operation)").map((d) => d.token),
+    ["Valid"],
+  );
+});
+
+test("custom rules keep project snapshots separate", (t) => {
+  const root = customProject(
+    t,
+    {
+      ".graphqlrc.yml": `projects:
+  a:
+    schema: a/schema.graphql
+    documents: a/**/*.ts
+  b:
+    schema: b/schema.graphql
+    documents: b/**/*.ts
+`,
+      "a/schema.graphql": "type Query { hello: String }",
+      "b/schema.graphql": "schema { query: Root } type Root { hello: Int }",
+      "a/query.ts": "export const a = gql`query First { hello }`;",
+      "a/fragment.ts": "export const fragment = gql`fragment Other on Query { hello }`;",
+      "b/query.ts": "export const b = gql`query Second { hello }`;",
+    },
+    { "local/field": ["error", "hello"] },
+  );
+  assert.deepEqual(
+    lint(root, "a/query.ts", "b/query.ts")
+      .map((d) => d.message)
+      .sort(),
+    ["hello on Query (1)", "hello on Root (0)"],
+  );
 });

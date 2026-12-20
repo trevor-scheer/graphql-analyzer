@@ -1,12 +1,7 @@
 import core from "@graphql-analyzer/core";
+import { getProject } from "./project.js";
 
-const projects = new Map();
 const files = new WeakMap();
-
-function getProject(cwd) {
-  if (!projects.has(cwd)) projects.set(cwd, new core.GraphqlProject(cwd));
-  return projects.get(cwd);
-}
 
 function makeRule(name, description) {
   return {
