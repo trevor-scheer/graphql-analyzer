@@ -120,10 +120,10 @@ See [Documents configuration](/graphql-analyzer/configuration/documents/) for th
 
 ## Magic comment extraction
 
-In addition to tagged template literals, the analyzer extracts GraphQL from untagged string literals and template literals preceded by a `/* graphql */` comment (matches `gqlMagicComment`, default `"graphql"`):
+Place `/* GraphQL */` immediately before a static template literal or a quoted string without escape sequences. The default marker matches any capitalization. A custom `gqlMagicComment` must match exactly.
 
 ```typescript
-const query = /* graphql */ `
+/* GraphQL */ `
   query GetUser($id: ID!) {
     user(id: $id) {
       id
