@@ -1797,6 +1797,77 @@ mutation UpdateUser {
     }
 
     #[test]
+    fn interface_selection_covers_inline_fragments_in_a_sibling_file() {
+        let db = RootDatabase::default();
+        let results = create_multi_file_project(
+            &db,
+            TEST_SCHEMA,
+            &[
+                (
+                    "file:///query.graphql",
+                    r#"{ node(id: "1") { ...Details } }"#,
+                ),
+                (
+                    "file:///fragment.graphql",
+                    "fragment Details on Node { id ... on User { name } }",
+                ),
+            ],
+        );
+        for (file, content, metadata, project) in results {
+            let diagnostics =
+                RequireSelectionsRuleImpl.check(&db, file, content, metadata, project, None);
+            assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        }
+    }
+
+    #[test]
+    fn interface_selection_order_does_not_matter() {
+        let db = RootDatabase::default();
+        let (file, content, metadata, project) = create_test_project(
+            &db,
+            TEST_SCHEMA,
+            r#"{ node(id: "1") { ... on User { name } id } }"#,
+        );
+        let diagnostics =
+            RequireSelectionsRuleImpl.check(&db, file, content, metadata, project, None);
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    }
+
+    #[test]
+    fn nested_fragment_errors_point_to_the_local_spread_without_foreign_edits() {
+        let db = RootDatabase::default();
+        let query = r#"{ node(id: "1") { ...Details } }"#;
+        let results = create_multi_file_project(
+            &db,
+            TEST_SCHEMA,
+            &[
+                ("file:///query.graphql", query),
+                (
+                    "file:///details.graphql",
+                    "fragment Details on Node { id ... on User { posts { title } } }",
+                ),
+            ],
+        );
+        let (file, content, metadata, project) = results[0];
+        let diagnostics =
+            RequireSelectionsRuleImpl.check(&db, file, content, metadata, project, None);
+        assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+        let diagnostic = &diagnostics[0];
+        assert!(diagnostic.message.contains("`posts.id`"));
+        assert_eq!(Some(diagnostic.span.start), query.find("...Details"));
+        assert_eq!(diagnostic.span.start, diagnostic.span.end);
+        assert!(diagnostic.fix.is_none());
+        assert!(diagnostic.suggestions.is_empty());
+
+        let (file, content, metadata, project) = results[1];
+        let diagnostics =
+            RequireSelectionsRuleImpl.check(&db, file, content, metadata, project, None);
+        assert_eq!(diagnostics.len(), 1);
+        assert!(diagnostics[0].fix.is_some());
+        assert!(!diagnostics[0].suggestions.is_empty());
+    }
+
+    #[test]
     fn test_cross_file_fragment_resolution() {
         let db = RootDatabase::default();
         let rule = RequireSelectionsRuleImpl;
