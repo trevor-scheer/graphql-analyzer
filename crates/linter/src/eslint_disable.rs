@@ -219,4 +219,36 @@ mod tests {
         assert!(s.is_suppressed("myRule", 2));
         assert!(s.is_suppressed("myRule", 99));
     }
+
+    #[test]
+    fn accepts_trailing_scoped_directives_with_reasons() {
+        let src = r#""Result" # eslint-disable-next-line @graphql-eslint/strict-id-in-types, @graphql-analyzer/no-unreachable-types -- generated, no id
+type Result { name: String }
+type Other { name: String }"#;
+        let s = Suppressions::from_source(src);
+        assert!(s.is_suppressed("strictIdInTypes", 2));
+        assert!(s.is_suppressed("noUnreachableTypes", 2));
+        assert!(!s.is_suppressed("noTypenamePrefix", 2));
+        assert!(!s.is_suppressed("strictIdInTypes", 3));
+    }
+
+    #[test]
+    fn directives_must_be_graphql_comments() {
+        let src = r#""""
+# eslint-disable
+"""
+type Result { name: String }
+"#;
+        assert!(!Suppressions::from_source(src).is_suppressed("strictIdInTypes", 4));
+    }
+
+    #[test]
+    fn scopes_are_normalized_when_reenabling_rules() {
+        let src = "# eslint-disable @graphql-eslint/no-deprecated -- legacy\nquery A { a }\n# eslint-enable noDeprecated\nquery B { b }";
+        let s = Suppressions::from_source(src);
+        assert!(s.is_suppressed("noDeprecated", 2));
+        assert!(!s.is_suppressed("noDeprecated", 4));
+        let other = Suppressions::from_source("# eslint-disable other/no-deprecated");
+        assert!(!other.is_suppressed("noDeprecated", 2));
+    }
 }

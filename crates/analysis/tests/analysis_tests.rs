@@ -2698,6 +2698,43 @@ fn test_embedded_validation_reports_fragment_error_only_at_its_definition() {
     assert_eq!(errors[0].range.start.line, 1);
 }
 
+#[test]
+fn test_eslint_disable_in_embedded_schema_is_local_to_its_template() {
+    use graphql_test_utils::{file_content, file_metadata};
+
+    let mut db = LintTestDatabase::default();
+    let content = file_content(
+        &db,
+        r#"import gql from 'graphql-tag';
+const first = gql`
+  type Query {
+    # eslint-disable-next-line @graphql-eslint/no-typename-prefix
+    queryName: String
+  }
+  "Placeholder" # eslint-disable @graphql-eslint/no-unreachable-types -- intentional
+  scalar Hidden
+`;
+const second = gql`
+  scalar Visible
+`;"#,
+    );
+    let metadata = file_metadata(
+        &db,
+        0,
+        "types.ts",
+        Language::TypeScript,
+        DocumentKind::Schema,
+    );
+    let files = create_project_files(&mut db, &[(FileId::new(0), content, metadata)], &[]);
+    let diagnostics = lint_integration::lint_file(&db, content, metadata, Some(files));
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    assert!(
+        diagnostics[0].message.contains("Visible"),
+        "{diagnostics:?}"
+    );
+    assert_eq!(diagnostics[0].range.start.line, 10);
+}
+
 fn lint_test_file(db: &LintTestDatabase, source: &str) -> Vec<graphql_analysis::Diagnostic> {
     let mut db_mut = db.clone();
     let file_id = FileId::new(0);
