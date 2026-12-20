@@ -1,4 +1,4 @@
-# Linter Crate - Claude Guide
+# Linter Crate
 
 Guidance for working with the lint rules system.
 
@@ -6,24 +6,26 @@ Guidance for working with the lint rules system.
 
 ## Adding Lint Rules
 
-Use the `/adding-lint-rules` skill for the full guided workflow.
+Use the `adding-lint-rules` skill.
 
-Rules live in `src/rules/`. Each rule is a separate module.
+- Give each rule its own module under `src/rules/`, a unique name, a default severity, and documentation.
+- Use HIR queries for semantic information and the cached parse tree for syntax checks.
+- Test both inputs that trigger the rule and valid inputs that should pass.
 
 ---
 
 ## Configuration
 
 Lint config lives under the `graphql-analyzer` extension namespace in
-`.graphqlrc.yaml`, and uses camelCase rule names:
+`.graphqlrc.yaml`, and uses camelCase rule names.
 
 ```yaml
 extensions:
   graphql-analyzer:
-    lint: recommended # Happy path - just use preset
+    lint: recommended
 ```
 
-Or configure individual rules:
+You can also configure individual rules.
 
 ```yaml
 extensions:
@@ -34,6 +36,5 @@ extensions:
         noDeprecated: warn
 ```
 
-Putting the `lint:` block at the top of `extensions:` (without the
-`graphql-analyzer:` namespace) is silently ignored by the loader — the
-config validator emits a `misnamespaced-extension` warning when this happens.
+The loader ignores `extensions.lint`. The config validator emits a
+`misnamespaced-extension` warning when the namespace is missing.

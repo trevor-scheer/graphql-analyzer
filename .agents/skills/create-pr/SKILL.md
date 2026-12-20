@@ -1,8 +1,6 @@
 ---
 name: create-pr
 description: Create pull requests following project standards. Use when opening a PR, preparing changes for review, or running gh pr create.
-user-invocable: true
-allowed-tools: Bash(gh *), Bash(git *), Bash(cargo fmt *), Bash(cargo clippy *), Bash(cargo test *), Bash(npm *), Bash(cd docs *), Bash(knope *), Read, Edit, Write, Grep, Glob
 ---
 
 # Creating Pull Requests
@@ -21,18 +19,18 @@ cargo clippy
 cargo test
 ```
 
-**npm checks** (from repo root):
+**pnpm checks** (from repo root):
 
 ```bash
-npm run lint
-npm run fmt:check
-npm run typecheck
+pnpm run lint
+pnpm run fmt:check
+pnpm run typecheck
 ```
 
 **Docs site** (if any `docs/` files changed):
 
 ```bash
-cd docs && npm run build
+cd docs && npm ci && npm run build
 ```
 
 Fix any issues before proceeding. All of these are enforced by CI — catching them locally avoids failed checks on the PR.
@@ -64,13 +62,13 @@ Update when adding new top-level features, changing installation instructions, o
 
 ### 3. Create a Changeset (if needed)
 
-For user-facing changes (features, bug fixes, breaking changes), create a changeset:
+For user-facing changes to a [released component](../../../RELEASES.md), create a changeset.
 
 ```bash
 knope document-change
 ```
 
-**Important:** After creating the changeset file, edit it to include a PR link at the end of the first line. Since you're creating a PR, use the PR number you expect (or update after PR is created):
+**Important:** After creating the changeset file, edit it to include a PR link at the end of the first line. Use the actual PR number once the PR exists.
 
 ```markdown
 ---
@@ -125,8 +123,6 @@ git log main..HEAD --oneline
 
 **Changes:** Specific list of changes made
 
-**Consulted SME Agents:** List which agents from `.claude/agents/` were consulted and key guidance received. Write "N/A" if none were consulted.
-
 **Manual Testing Plan:** Steps a reviewer can follow to manually verify. Write "N/A" if no manual testing needed.
 
 **Related Issues:** Link issues with `Fixes #123` or `Closes #456`. Leave empty if none.
@@ -169,8 +165,8 @@ EOF
 ## Checklist
 
 - [ ] Rust checks pass (`cargo fmt --check`, `cargo clippy`, `cargo test`)
-- [ ] npm checks pass (`npm run lint`, `npm run fmt:check`, `npm run typecheck`)
-- [ ] Docs site builds (`cd docs && npm run build`) — if docs/ files changed
+- [ ] pnpm checks pass (`pnpm run lint`, `pnpm run fmt:check`, `pnpm run typecheck`)
+- [ ] Docs site builds (`cd docs && npm ci && npm run build`) — if docs/ files changed
 - [ ] Documentation updated (docs site, crate READMEs, root README) — if user-facing behavior changed
 - [ ] Changeset created with PR link (if user-facing changes)
 - [ ] Commits follow conventional format

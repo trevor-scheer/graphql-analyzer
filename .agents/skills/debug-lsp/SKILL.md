@@ -1,9 +1,6 @@
 ---
 name: debug-lsp
 description: Debug LSP server issues including hangs, incorrect responses, performance problems, or crashes. Use when troubleshooting the language server.
-user-invocable: true
-argument-hint: "[symptom description]"
-allowed-tools: Bash(cargo build *), Bash(cargo test *), Bash(cargo run *), Bash(RUST_LOG=*), Read, Grep, Glob
 ---
 
 # Debugging the LSP Server
@@ -24,13 +21,15 @@ If missing, rebuild:
 cargo build
 ```
 
-### 2. Test LSP Directly
+### 2. Test LSP Startup
 
 ```bash
-echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' | target/debug/graphql-lsp
+target/debug/graphql-lsp --version
+cargo test --package graphql-lsp dispatch::tests
 ```
 
-Should return a valid JSON-RPC response.
+For a live protocol check, connect an LSP client to the binary over stdio.
+Verify that the `initialize` response advertises the expected capabilities.
 
 ## Logging
 
@@ -70,7 +69,7 @@ For performance issues, use distributed tracing:
 ### 1. Build with OpenTelemetry
 
 ```bash
-cargo build --features otel
+cargo build --package graphql-lsp
 ```
 
 ### 2. Start Jaeger
@@ -138,7 +137,7 @@ Look for:
 3. If a request never gets a response, check `state.in_flight` — the request is either still in flight on a worker, or its response was dropped because the id was no longer in `in_flight` (cancelled).
 4. If a snapshot is blocking a setter, find the worker that's still holding it and confirm it isn't itself trying to call a setter. The "use a snapshot, drop it, then mutate" lifecycle rule still applies on the main thread.
 
-**The structural rule** (see `crates/CLAUDE.md` "Snapshot Safety"): `Analysis` snapshots and `AnalysisHost` must not share any non-Salsa lock. If you need snapshot-visible data, put it in a Salsa input. If you find yourself adding an `Arc<RwLock<...>>` to `AnalysisHost` whose contents a snapshot would also read, **stop and reach for a `#[salsa::input]` instead**.
+**The structural rule** (see `crates/AGENTS.md` "Snapshot Safety"): `Analysis` snapshots and `AnalysisHost` must not share any non-Salsa lock. If you need snapshot-visible data, put it in a Salsa input. If you find yourself adding an `Arc<RwLock<...>>` to `AnalysisHost` whose contents a snapshot would also read, **stop and reach for a `#[salsa::input]` instead**.
 
 **The lifecycle rule** still applies on the main thread when a notification handler holds a snapshot and then writes:
 
@@ -190,11 +189,4 @@ let (_is_new, snapshot) = host.update_file_and_snapshot(&file_path, &content, la
 1. Check extension logs: View → Output → GraphQL
 2. Verify `documentSelector` includes target languages
 3. Check grammar injection for syntax highlighting
-4. Rebuild extension: `cd editors/vscode && npm run compile`
-
-## SME Agents to Consult
-
-- **salsa.md**: For deadlocks, cache issues, incremental computation bugs
-- **lsp.md**: For protocol violations, response format issues
-- **rust-analyzer.md**: For architectural debugging patterns
-- **vscode-extension.md**: For extension-specific issues
+4. Rebuild extension: `cd editors/vscode && pnpm run compile`

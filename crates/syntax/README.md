@@ -100,5 +100,5 @@ This crate is used by:
 
 ## References
 
-- [Phase 1 Design Document](../../../.claude/notes/active/lsp-rearchitecture/01-FOUNDATION.md)
+- [Crate architecture](../AGENTS.md)
 - [Rust-Analyzer Syntax Layer](https://rust-analyzer.github.io/book/contributing/architecture.html#syntax)

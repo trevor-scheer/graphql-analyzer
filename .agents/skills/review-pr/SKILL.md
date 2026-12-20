@@ -1,22 +1,11 @@
 ---
 name: review-pr
 description: Review pull requests against project standards. Use when reviewing PRs, checking code quality, or providing feedback on changes.
-user-invocable: true
-argument-hint: "[PR number or URL]"
-allowed-tools: Bash(gh *), Bash(git diff *), Bash(git log *), Bash(cargo test *), Bash(cargo clippy *), Read, Grep, Glob
 ---
 
 # Reviewing Pull Requests
 
 Follow this checklist when reviewing PRs for this project.
-
-## Usage
-
-```
-/review-pr 123
-```
-
-Or just ask: "Review PR #123"
 
 ## Review Process
 
@@ -83,7 +72,6 @@ gh pr diff <number> --repo trevor-scheer/graphql-analyzer
 - [ ] Title is clear and descriptive (no emoji)
 - [ ] Summary explains what changed and why
 - [ ] Changes section lists specific modifications
-- [ ] SME agents consulted and documented
 - [ ] Manual testing plan has actionable steps
 - [ ] **NO mention of CI status** (tests passing, clippy clean)
 
@@ -130,7 +118,7 @@ Verify:
 
 ### What I Reviewed
 
-- Changes to `crates/graphql-analysis/src/validation.rs`
+- Changes to `crates/analysis/src/validation.rs`
 - New tests in `tests/validation_test.rs`
 - PR description and commit history
 
@@ -151,12 +139,3 @@ Verify:
 
 None - ready to merge after addressing suggestions.
 ```
-
-## SME Agents to Consult
-
-When reviewing specific areas:
-
-- **graphql.md**: GraphQL spec compliance in validation logic
-- **rust.md**: Idiomatic Rust patterns
-- **salsa.md**: Incremental computation correctness
-- **lsp.md**: Protocol compliance

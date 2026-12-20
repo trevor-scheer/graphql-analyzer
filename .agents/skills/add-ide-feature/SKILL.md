@@ -1,9 +1,6 @@
 ---
 name: add-ide-feature
 description: Add new IDE/LSP features like hover, goto definition, find references, or completion. Use when implementing editor features, LSP handlers, or IDE functionality.
-user-invocable: true
-argument-hint: "[feature name, e.g. hover, goto-def, completion]"
-allowed-tools: Bash(cargo test *), Bash(cargo clippy *), Bash(cargo fmt *), Bash(cargo check *), Read, Edit, Write, Grep, Glob
 ---
 
 # Adding IDE Features
@@ -34,7 +31,7 @@ First, check the LSP specification for the method you're implementing:
 
 ### 2. Define the POD Type
 
-Add your result type in `crates/graphql-ide/src/types.rs`:
+Add your result type in `crates/ide/src/types.rs`:
 
 ```rust
 // Use plain-old-data types - no Salsa dependencies
@@ -47,7 +44,8 @@ pub struct YourFeatureResult {
 
 ### 3. Implement the Query
 
-Add the feature method in `crates/graphql-ide/src/lib.rs` on `Analysis`:
+Add the feature method on `Analysis` in `crates/ide/src/analysis.rs`. Follow
+`Analysis::hover` for a read-only query that delegates to a feature module.
 
 ```rust
 impl Analysis {
@@ -56,73 +54,39 @@ impl Analysis {
         file: &FilePath,
         position: Position,
     ) -> Option<YourFeatureResult> {
-        let file_id = self.file_id(file)?;
-        let db = &*self.db;
-
-        // Use HIR/analysis queries to compute result
-        // ...
-
-        Some(YourFeatureResult { /* ... */ })
+        let registry = DbFiles::new(&self.db, self.project_files);
+        your_feature::your_feature(&self.db, registry, self.project_files, file, position)
     }
 }
 ```
 
 ### 4. Add Tests
 
-Test in `crates/graphql-ide/src/lib.rs`:
-
-```rust
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn your_feature_works() {
-        let host = test_host_with_files(&[
-            ("schema.graphql", "type Query { user: User }"),
-            ("query.graphql", "query { user { id } }"),
-        ]);
-        let analysis = host.analysis();
-
-        let result = analysis.your_feature(
-            &FilePath::new("query.graphql"),
-            Position { line: 0, column: 10 },
-        );
-
-        assert!(result.is_some());
-    }
-}
-```
+Use the `AnalysisHost` setup in `crates/ide/src/lib.rs`. Add files with
+`host.add_file`, call `host.rebuild_project_files()`, then query a fresh
+`host.snapshot()`. Cover both standalone and embedded GraphQL, following
+`test_hover_on_valid_file` and `test_hover_field_in_typescript_file`.
 
 ### 5. Wire Up the LSP Handler
 
-In `crates/graphql-lsp/src/handlers/`:
+Follow `crates/lsp/AGENTS.md` for dispatch and snapshot handling. For read-only
+requests targeting one file, use a synchronous handler like `handle_hover` in
+`crates/lsp/src/handlers/display.rs`.
 
 ```rust
-pub async fn handle_your_feature(
-    state: &ServerState,
-    params: YourFeatureParams,
-) -> Result<Option<YourFeatureResponse>> {
-    let analysis = state.analysis();
-    let file = uri_to_file_path(&params.text_document.uri)?;
-    let position = lsp_position_to_ide(params.position);
-
-    let result = analysis.your_feature(&file, position);
-
-    Ok(result.map(|r| convert_to_lsp_response(r)))
+pub(crate) fn handle_hover(snap: GlobalStateSnapshot, params: HoverParams) -> Option<Hover> {
+    let position = convert_lsp_position(params.text_document_position_params.position);
+    snap.analysis
+        .hover(&snap.file_path, position)
+        .map(convert_ide_hover)
 }
 ```
 
 ### 6. Register in Server
 
-In `crates/graphql-lsp/src/server.rs`, add to capabilities and router.
-
-## SME Agents to Consult
-
-Use `/sme-consultation` and consult:
-
-- **lsp.md**: Protocol correctness, response format
-- **rust-analyzer.md**: Query architecture, caching patterns
-- **graphiql.md**: UX expectations, feature parity
-- **rust.md**: Idiomatic implementation
+Register the request in `handle_request` in `crates/lsp/src/main_loop.rs` using
+`on_pool` for the read-only handler above. Advertise the capability in
+`build_server_capabilities` in `crates/lsp/src/lib.rs`.
 
 ## Checklist
 
@@ -133,4 +97,3 @@ Use `/sme-consultation` and consult:
 - [ ] LSP handler wired up
 - [ ] Server capabilities updated
 - [ ] Works in both .graphql and embedded GraphQL
-- [ ] SME agents consulted and documented

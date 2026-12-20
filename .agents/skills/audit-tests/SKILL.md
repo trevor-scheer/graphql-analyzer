@@ -1,8 +1,6 @@
 ---
 name: audit-tests
 description: Audit test organization and patterns. Use PROACTIVELY after writing new tests to self-review, or when reviewing test changes in PRs. Checks unit vs integration test placement, TestDatabase patterns, and caching verification.
-user-invocable: true
-allowed-tools: Bash(cargo test *), Read, Grep, Glob
 ---
 
 # Audit Tests
@@ -98,7 +96,7 @@ mod tests {
     }
 }
 
-// GOOD: Move to crates/graphql-hir/tests/fragment_tests.rs
+// GOOD: Move to crates/hir/tests/fragment_tests.rs
 ```
 
 ### Wrong TestDatabase
@@ -168,16 +166,16 @@ When auditing, report findings as:
 ## Test Audit Results
 
 ### ✅ Correctly Placed
-- `crates/graphql-hir/tests/hir_tests.rs` - Integration tests using TestDatabase
-- `crates/graphql-analysis/src/validation.rs` - Unit tests with local TestDatabase
+- `crates/hir/tests/hir_tests.rs` - Integration tests using TestDatabase
+- `crates/analysis/src/validation.rs` - Unit tests with local TestDatabase
 
 ### ⚠️ Issues Found
 
-1. **Wrong location**: `crates/graphql-hir/src/lib.rs::test_cross_file_fragments`
+1. **Wrong location**: `crates/hir/src/lib.rs::test_cross_file_fragments`
    - Issue: Tests multi-file behavior in unit test module
-   - Fix: Move to `crates/graphql-hir/tests/`
+   - Fix: Move to `crates/hir/tests/`
 
-2. **Wrong TestDatabase**: `crates/graphql-analysis/src/lib.rs::tests`
+2. **Wrong TestDatabase**: `crates/analysis/src/lib.rs::tests`
    - Issue: Uses `graphql_test_utils::TestDatabase` in trait-defining crate
    - Fix: Use local TestDatabase definition
 

@@ -1,4 +1,4 @@
-# Config Crate - Claude Guide
+# Config Crate
 
 Guidance for working with project configuration.
 

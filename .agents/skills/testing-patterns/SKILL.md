@@ -1,7 +1,6 @@
 ---
 name: testing-patterns
 description: Reference for test organization, TestDatabase patterns, and shared test infrastructure. Use when writing new tests or choosing between unit vs integration tests.
-user-invocable: true
 ---
 
 # Testing Patterns
@@ -181,4 +180,4 @@ View reports at `target/criterion/report/index.html`.
 
 ## Related Skills
 
-- `/audit-tests` - Self-review tests after writing them
+- [audit-tests](../audit-tests/SKILL.md) - Self-review tests after writing them

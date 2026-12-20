@@ -1,4 +1,4 @@
-# VS Code Extension - Claude Guide
+# VS Code Extension
 
 Architecture and guidance for the VS Code extension.
 
@@ -6,22 +6,20 @@ Architecture and guidance for the VS Code extension.
 
 ## Extension Architecture
 
-The extension has three separate systems - don't confuse them:
+Each system handles a different aspect of editor support.
 
-| System             | Purpose                                     | Scope                                            |
-| ------------------ | ------------------------------------------- | ------------------------------------------------ |
-| `documentSelector` | LSP features (diagnostics, hover, goto def) | Controls which files get IDE features            |
-| Grammar injection  | Syntax highlighting only                    | Visual coloring, no semantic understanding       |
-| File watcher       | Disk events only                            | File create/delete/rename, NOT real-time editing |
+| System             | Purpose                                     | Scope                                      |
+| ------------------ | ------------------------------------------- | ------------------------------------------ |
+| `documentSelector` | LSP features (diagnostics, hover, goto def) | Controls which files get IDE features      |
+| Grammar injection  | Syntax highlighting only                    | Visual coloring, no semantic understanding |
+| File watcher       | Disk events only                            | File creation, deletion, and renaming      |
 
-**Common mistake:** Thinking grammar injection provides embedded GraphQL support. It only provides colors. The `documentSelector` MUST include TS/JS for actual LSP features.
+## Extension changes
 
----
-
-## Protected Features
-
-- **NEVER** remove TS/JS from `documentSelector` - most users write queries in TS/JS files
-- **NEVER** solve performance problems by removing language support from the selector
+- Keep TS/JS in `documentSelector` for embedded GraphQL, including when optimizing performance.
+- Minimize activation events and load features lazily where possible.
+- Keep all user-facing strings localizable.
+- Run the Playwright suite from the repository root with `pnpm --filter graphql-analyzer run test:e2e`.
 
 ---
 

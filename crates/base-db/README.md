@@ -224,4 +224,4 @@ graphql-db = { path = "../graphql-db", features = ["test-utils"] }
 
 - [Salsa Framework](https://github.com/salsa-rs/salsa)
 - [Rust-Analyzer Architecture](https://rust-analyzer.github.io/book/contributing/architecture.html)
-- [LSP Rearchitecture Plan](../../.claude/notes/active/lsp-rearchitecture/README.md)
+- [Crate architecture](../AGENTS.md)
