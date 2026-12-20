@@ -70,6 +70,69 @@ export const operation = /* GraphQL */ `
 `;
 ```
 
+## Run custom GraphQL rules
+
+Custom visitors are opt-in. Install the shared package and GraphQL alongside the plugin.
+
+```sh
+npm install --save-dev @graphql-analyzer/custom-rules graphql@^16.5.0
+```
+
+Create a local JS plugin. This example reports a deprecated field using the reason
+from your schema. You can also pass an existing rule object to `defineGraphQLRule`
+if it uses the APIs below.
+
+```js
+// graphql-rules.mjs
+import { defineGraphQLRule } from "@graphql-analyzer/oxlint-plugin/custom-rules";
+
+export default {
+  meta: { name: "local" },
+  rules: {
+    "no-deprecated-fields": defineGraphQLRule({
+      meta: { type: "problem", schema: [] },
+      create(context) {
+        return {
+          Field(node) {
+            const reason = node.typeInfo().fieldDef?.deprecationReason;
+            if (reason != null) context.report({ node: node.name, message: reason });
+          },
+        };
+      },
+    }),
+  },
+};
+```
+
+Register the local plugin alongside the native checks in `.oxlintrc.json`.
+
+```json
+{
+  "jsPlugins": ["@graphql-analyzer/oxlint-plugin", "./graphql-rules.mjs"],
+  "rules": {
+    "graphql-analyzer/validation": "error",
+    "local/no-deprecated-fields": "warn"
+  }
+}
+```
+
+Run `npx oxlint client`. With `hello: String @deprecated(reason: "Use greeting")`
+on `Query`, a selection of `hello` reports “Use greeting” on the field name.
+
+- Use GraphQL node kinds such as `Field`, `FieldDefinition` or `OperationDefinition:exit`.
+  Each rule gets a fresh `create(context)` call per valid GraphQL block.
+- Read `node.parent`, `node.rawNode()` and `node.typeInfo()`. Access the project
+  schema and sibling operations through `context.sourceCode.parserServices`.
+  The project snapshot includes files outside the current Oxlint invocation.
+- `context.filename` is the host path. `context.sourceCode.text` and node ranges
+  refer to the extracted block. Use `context.options` for rule options and
+  `context.report({ node, message })` or `context.report({ node, messageId, data })`
+  for diagnostics. The adapter maps reports to the host file.
+
+The adapter skips malformed blocks and literals that cannot be mapped directly
+to source. Keep `validation` enabled for syntax errors. Rules that depend on ESLint
+selectors, token APIs or fixes still need ESLint. Oxlint reports diagnostics only.
+
 ## Migrating from GraphQL ESLint
 
 Use the original JS and TS file paths in Oxlint overrides. The plugin reads the

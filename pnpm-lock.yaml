@@ -178,9 +178,18 @@ importers:
         specifier: 0.1.3
         version: link:../core
     devDependencies:
+      '@graphql-analyzer/custom-rules':
+        specifier: workspace:*
+        version: link:../custom-rules
+      graphql:
+        specifier: ^16.5.0
+        version: 16.13.2
       oxlint:
         specifier: ^1.96.0
         version: 1.96.0
+      typescript:
+        specifier: ^7.0.1-rc
+        version: 7.0.2
 
   packages/web-ide:
     dependencies:

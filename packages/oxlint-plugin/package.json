@@ -9,21 +9,42 @@
     "directory": "packages/oxlint-plugin"
   },
   "files": [
-    "index.js"
+    "index.js",
+    "project.js",
+    "custom-rules.js",
+    "custom-rules.d.ts"
   ],
   "type": "module",
-  "exports": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./custom-rules": "./custom-rules.js"
+  },
   "publishConfig": {
     "access": "public"
   },
   "scripts": {
-    "test:unit": "node --test test/integration.test.mjs"
+    "test:unit": "tsc --ignoreConfig --strict --noEmit --target es2022 --module nodenext --skipLibCheck test/custom-rule.ts && node --test test/integration.test.mjs"
   },
   "dependencies": {
     "@graphql-analyzer/core": "0.1.3"
   },
   "devDependencies": {
-    "oxlint": "^1.96.0"
+    "@graphql-analyzer/custom-rules": "workspace:*",
+    "graphql": "^16.5.0",
+    "oxlint": "^1.96.0",
+    "typescript": "^7.0.1-rc"
+  },
+  "peerDependencies": {
+    "@graphql-analyzer/custom-rules": "^0.1.0-alpha.0",
+    "graphql": "^16.5.0"
+  },
+  "peerDependenciesMeta": {
+    "@graphql-analyzer/custom-rules": {
+      "optional": true
+    },
+    "graphql": {
+      "optional": true
+    }
   },
   "engines": {
     "node": "^20.19.0 || >=22.12.0"
