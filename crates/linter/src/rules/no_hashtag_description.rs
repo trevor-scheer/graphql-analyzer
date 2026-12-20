@@ -79,7 +79,7 @@ impl StandaloneSchemaLintRule for NoHashtagDescriptionRuleImpl {
                         }
                     }
 
-                    if !trimmed.starts_with('#') {
+                    if !is_description_comment(trimmed) {
                         i += 1;
                         continue;
                     }
@@ -87,7 +87,7 @@ impl StandaloneSchemaLintRule for NoHashtagDescriptionRuleImpl {
                     // Find the end of this consecutive `#` block.
                     let mut block_end = i;
                     while block_end + 1 < lines.len()
-                        && lines[block_end + 1].trim().starts_with('#')
+                        && is_description_comment(lines[block_end + 1].trim_start())
                     {
                         block_end += 1;
                     }
@@ -182,6 +182,13 @@ impl StandaloneSchemaLintRule for NoHashtagDescriptionRuleImpl {
 
         diagnostics_by_file
     }
+}
+
+fn is_description_comment(line: &str) -> bool {
+    line.strip_prefix('#').is_some_and(|comment| {
+        let body = comment.trim_start();
+        !body.starts_with("eslint") && !body.starts_with("graphql-analyzer-ignore")
+    })
 }
 
 /// Parse a top-level definition header line and return (kind, name).
