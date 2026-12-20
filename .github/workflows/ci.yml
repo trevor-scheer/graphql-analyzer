@@ -311,7 +311,7 @@ jobs:
           echo "pnpm version: $(pnpm --version)"
           echo "oxfmt version: $(pnpm exec oxfmt --version)"
           echo "Git SHA: $(git rev-parse HEAD)"
-          echo "CLAUDE.md hash: $(git hash-object .claude/CLAUDE.md)"
+          echo "AGENTS.md hash: $(git hash-object AGENTS.md)"
           echo "hir README hash: $(git hash-object crates/hir/README.md)"
 
       - name: Check formatting

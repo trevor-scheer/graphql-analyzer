@@ -101,7 +101,8 @@ For multi-project setups and advanced configuration, see the **[Configuration Gu
 | [VS Code Extension](editors/vscode/README.md)                      | IDE features, installation, troubleshooting |
 | [CLI](crates/cli/README.md)                                        | Commands, CI/CD integration, output formats |
 | [LSP Server](crates/lsp/README.md)                                 | Editor integration, Neovim setup, debugging |
-| [MCP Server](crates/mcp/README.md)                                 | AI agent integration for Claude and others  |
+| [MCP Server](crates/mcp/README.md)                                 | GraphQL analysis tools for MCP clients      |
+| [Codex Plugin](plugins/graphql-mcp/README.md)                      | GraphQL MCP tools for Codex                 |
 | [Claude Code Plugin](.claude-plugin/plugins/graphql-lsp/README.md) | GraphQL LSP plugin for Claude Code          |
 | [Development Guide](DEVELOPMENT.md)                                | Building from source, testing, contributing |
 

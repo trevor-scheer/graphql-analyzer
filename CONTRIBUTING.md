@@ -327,24 +327,6 @@ Fixes #45
 
 ## Project Structure
 
-### Crate Organization
-
-```
-crates/
-├── graphql-db/          # Salsa database layer
-├── graphql-syntax/      # Parsing
-├── graphql-hir/         # Semantic representation
-├── graphql-analysis/    # Validation & linting
-├── graphql-ide/         # Editor API
-├── graphql-lsp/         # LSP server
-├── graphql-cli/         # CLI tool
-├── graphql-mcp/         # MCP server
-├── graphql-config/      # Configuration
-├── graphql-extract/     # GraphQL document extraction
-├── graphql-introspect/  # Schema introspection
-└── graphql-linter/      # Linting engine
-```
-
 ### Architecture Layers
 
 ```
@@ -361,33 +343,33 @@ Syntax (parsing)
 Database (Salsa, incremental)
 ```
 
-See [.claude/CLAUDE.md](.claude/CLAUDE.md) for detailed architecture documentation.
+See the [crate guide](crates/AGENTS.md) for the directory map, cache invariants, and testing conventions.
 
 ### Adding Features
 
 **New Lint Rule:**
 
-1. Add rule in `crates/graphql-linter/src/rules/your_rule.rs`
-2. Register in `crates/graphql-linter/src/rules/mod.rs`
+1. Add rule in `crates/linter/src/rules/your_rule.rs`
+2. Register in `crates/linter/src/rules/mod.rs`
 3. Add tests
 4. Update linter README
 
 **New Validation:**
 
-1. Add query in `crates/graphql-analysis/src/`
+1. Add query in `crates/analysis/src/`
 2. Update `file_diagnostics()` or relevant query
 3. Add tests
 4. Update analysis README
 
 **New IDE Feature:**
 
-1. Add POD type in `crates/graphql-ide/src/types.rs`
-2. Implement query in `crates/graphql-ide/src/lib.rs`
-3. Integrate in LSP (`crates/graphql-lsp/src/`)
+1. Add POD type in `crates/ide/src/types.rs`
+2. Implement query in `crates/ide/src/analysis.rs`
+3. Integrate in LSP (`crates/lsp/src/`)
 4. Add tests
 5. Update documentation
 
-See [.claude/CLAUDE.md#common-tasks](.claude/CLAUDE.md#common-tasks) for detailed guides.
+See [Common tasks](AGENTS.md#common-tasks) for detailed guides.
 
 ---
 
@@ -434,8 +416,8 @@ Before opening an issue:
 
 ### Documentation
 
-- [Project Guide](.claude/CLAUDE.md) - Comprehensive guide for contributors and Claude
-- [Architecture Design Docs](.claude/notes/active/lsp-rearchitecture/) - Detailed architecture documentation
+- [Project guide](AGENTS.md) - Repository instructions and workflow skills
+- [LSP architecture](crates/lsp/AGENTS.md) - Threading and request handling
 - Crate READMEs - Each crate has a detailed README
 
 ### External Resources

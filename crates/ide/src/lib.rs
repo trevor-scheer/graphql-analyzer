@@ -293,17 +293,8 @@ fragment AttackActionInfo on AttackAction {
 
     #[test]
     fn test_diagnostics_after_file_update() {
-        // This test verifies that file updates work correctly with Salsa's
-        // incremental computation. Key insight from Salsa SME consultation:
-        //
-        // Salsa uses a single-writer, multi-reader model. When we clone the
-        // IdeDatabase (via snapshot()), we create a snapshot that shares the
-        // underlying storage. Salsa setters require exclusive access, so ALL
-        // snapshots must be dropped before calling any setter (like set_text).
-        //
-        // The fix is to properly scope snapshot lifetimes: get diagnostics
-        // inside a block so the snapshot is dropped before mutation.
-
+        // Snapshots share Salsa storage with the host. Drop each snapshot before
+        // updating the file so the setter can acquire exclusive access.
         let mut host = AnalysisHost::new();
 
         // Add a file

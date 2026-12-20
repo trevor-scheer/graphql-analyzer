@@ -46,13 +46,7 @@ crates/lsp-wasm/pkg/
 # graphql-analyzer local data
 .graphql-analyzer/
 
-# Claude
-.claude/*
-!.claude/commands.json
-!.claude/settings.json
-!.claude/CLAUDE.md
-!.claude/hooks/
-!.claude/agents/
-!.claude/skills/
-!.claude/rules/
+# Local agent settings
+.claude/
+
 plan-dist-manifest.json
