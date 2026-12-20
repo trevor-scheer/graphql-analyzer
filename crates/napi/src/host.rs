@@ -1,24 +1,20 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use std::time::SystemTime;
 
 use parking_lot::Mutex;
 
 use graphql_ide::{AnalysisHost, DocumentKind, FilePath, Language};
 
-/// One project's analysis state. We keep a separate `AnalysisHost` per
-/// project so each project's schema, documents, and lint config stay
-/// isolated — files in `apps/web` don't accidentally see schemas from
-/// `apps/server` and vice versa.
 struct ProjectState {
     config: graphql_config::ProjectConfig,
     host: AnalysisHost,
-    /// Keep the original document kind when a host supplies updated JS/TS text.
-    known_files: HashMap<PathBuf, DocumentKind>,
+    known_files: HashMap<PathBuf, KnownFile>,
 }
 
-#[derive(Default, PartialEq, Eq)]
-pub enum FileScope {
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum FileScope {
     /// ESLint processors can submit virtual documents outside the configured globs.
     #[default]
     AllowVirtual,
@@ -29,11 +25,48 @@ pub enum FileScope {
 #[derive(Default)]
 pub struct NapiAnalysisHost {
     scope: FileScope,
-    /// Per-project analysis state. Empty until `init_from_config` runs.
     projects: Vec<ProjectState>,
-    /// Workspace root resolved from the config file's parent directory.
-    /// Used to make file paths relative for `ProjectConfig::matches_file`.
     workspace_root: PathBuf,
+}
+
+#[derive(Clone)]
+struct KnownFile {
+    path: FilePath,
+    language: Language,
+    document_kind: DocumentKind,
+    disk_source: Option<String>,
+    disk_fingerprint: Option<FileFingerprint>,
+    overlay: Option<String>,
+    transformed: bool,
+    reload_schema: bool,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct FileFingerprint {
+    modified: Option<SystemTime>,
+    len: u64,
+    #[cfg(unix)]
+    identity: (u64, u64, i64, i64),
+}
+
+impl FileFingerprint {
+    fn read(path: &Path) -> Option<Self> {
+        let metadata = std::fs::metadata(path).ok()?;
+        Some(Self {
+            modified: metadata.modified().ok(),
+            len: metadata.len(),
+            #[cfg(unix)]
+            identity: {
+                use std::os::unix::fs::MetadataExt;
+                (
+                    metadata.dev(),
+                    metadata.ino(),
+                    metadata.ctime(),
+                    metadata.ctime_nsec(),
+                )
+            },
+        })
+    }
 }
 
 static HOST: OnceLock<Mutex<NapiAnalysisHost>> = OnceLock::new();
@@ -43,96 +76,42 @@ pub fn get_host() -> &'static Mutex<NapiAnalysisHost> {
 }
 
 impl NapiAnalysisHost {
-    pub fn configured(config_path: &Path) -> anyhow::Result<Self> {
-        let mut host = Self {
-            scope: FileScope::Configured,
-            ..Self::default()
-        };
-        host.init_from_config(config_path)?;
-        Ok(host)
+    pub fn reset(&mut self) {
+        *self = Self::default();
     }
 
     pub fn init_from_config(&mut self, config_path: &Path) -> anyhow::Result<()> {
-        // Reset host state so a second init for a *different* config doesn't
-        // leave the prior project's schema/documents resident. The JS adapter
-        // calls `init` once per resolved config path, so monorepos with
-        // multiple configs (and parity tests that spin up many throwaway
-        // projects in a single process) need each init to start fresh.
-        self.projects.clear();
-
-        let config = graphql_config::load_config(config_path)?;
-        let base_dir = config_path.parent().unwrap_or_else(|| Path::new("."));
-        self.workspace_root = canonicalize_or(base_dir);
-
-        for (name, project) in config.projects() {
-            let mut host = AnalysisHost::new();
-
-            if let Some(lint_value) = project.lint() {
-                let lint_config = serde_json::from_value::<graphql_linter::LintConfig>(lint_value)?;
-                if let Err(e) = lint_config.validate() {
-                    return Err(anyhow::anyhow!(
-                        "Invalid lint configuration in project '{name}':\n\n{e}"
-                    ));
-                }
-                host.set_lint_config(lint_config);
-            }
-
-            // Files matched by the project's `documents:` config are explicit
-            // GraphQL sources, so a bare `gql` tag without an `import` should
-            // still be extracted (issue #1035). User overrides come from
-            // `extensions.graphql-analyzer.extractConfig` (or its `pluckConfig`
-            // alias). Conflict between the two is a config error.
-            let extract_value = project
-                .extract_config()
-                .map_err(|e| anyhow::anyhow!("Invalid extract config in project '{name}': {e}"))?;
-            let extract_config = graphql_extract::resolve_for_documents(extract_value.as_ref());
-            host.set_extract_config(extract_config);
-
-            let mut known_files = HashMap::new();
-            let schema_result = host.load_schemas_from_config(project, base_dir)?;
-            if self.scope == FileScope::Configured {
-                anyhow::ensure!(
-                    schema_result.pending_introspections.is_empty(),
-                    "Project '{name}' requires remote introspection. Use a local schema."
-                );
-                anyhow::ensure!(
-                    !schema_result.has_no_user_schema(),
-                    "No local schema files loaded for project '{name}'"
-                );
-            }
-            for path in &schema_result.loaded_paths {
-                known_files.insert(canonicalize_or(path), DocumentKind::Schema);
-            }
-
-            let extract_config = host.get_extract_config();
-            let (loaded, _result) =
-                host.load_documents_from_config(project, base_dir, &extract_config);
-            for file in &loaded {
-                if let Some(path) = file_path_to_pathbuf(&file.path) {
-                    known_files.insert(canonicalize_or(&path), file.document_kind);
-                }
-            }
-
-            self.projects.push(ProjectState {
-                config: project.clone(),
-                host,
-                known_files,
-            });
-        }
-
-        if self.projects.is_empty() {
-            return Err(anyhow::anyhow!("No projects found in config"));
-        }
-
+        self.reset();
+        *self = Self::from_config(config_path, FileScope::AllowVirtual)?;
         Ok(())
     }
 
+    pub fn configured(config_path: &Path) -> anyhow::Result<Self> {
+        Self::from_config(config_path, FileScope::Configured)
+    }
+
+    fn from_config(config_path: &Path, scope: FileScope) -> anyhow::Result<Self> {
+        let config = graphql_config::load_config(config_path)?;
+        let base_dir = canonicalize_or(config_path.parent().unwrap_or_else(|| Path::new(".")));
+        let projects = config
+            .projects()
+            .map(|(name, project)| {
+                ProjectState::load(project, &base_dir, scope)
+                    .map_err(|e| anyhow::anyhow!("Invalid project '{name}': {e}"))
+            })
+            .collect::<anyhow::Result<Vec<_>>>()?;
+        if projects.is_empty() {
+            anyhow::bail!("No projects found in config");
+        }
+        Ok(Self {
+            scope,
+            projects,
+            workspace_root: base_dir,
+        })
+    }
+
     pub fn extract_config(&self) -> graphql_extract::ExtractConfig {
-        // Extract config is only used for embedded-GraphQL extraction in the
-        // processor, before any per-file routing happens. Use the first
-        // project's config — projects in a single workspace typically share
-        // pluck conventions, and a stricter API would force the processor to
-        // know which file it's looking at before extracting.
+        // Extraction has no file path for project routing, so it uses the first project.
         self.projects
             .first()
             .map_or_else(graphql_extract::ExtractConfig::default, |p| {
@@ -145,38 +124,27 @@ impl NapiAnalysisHost {
         path: &str,
         source: &str,
         overrides: Option<HashMap<String, graphql_linter::LintRuleConfig>>,
-    ) -> Vec<graphql_ide::Diagnostic> {
-        let file_path = FilePath::new(graphql_ide::path_to_file_uri(Path::new(path)));
+        skip_eslint_suppressions: bool,
+    ) -> anyhow::Result<Vec<graphql_ide::Diagnostic>> {
         let canonical = canonicalize_or(Path::new(path));
 
         let Some(project_idx) = self.project_for_file(&canonical) else {
-            // No project claims this file. Return empty rather than guessing
-            // — emitting a diagnostic from the wrong project's schema would
-            // be worse than emitting none.
-            return Vec::new();
+            return Ok(Vec::new());
         };
         let project = &mut self.projects[project_idx];
 
-        let kind = project.known_files.get(&canonical).copied();
-        if self.scope == FileScope::Configured && kind.is_none() {
-            return Vec::new();
+        match self.scope {
+            FileScope::Configured if !project.known_files.contains_key(&canonical) => {
+                return Ok(Vec::new());
+            }
+            // Oxlint runs on a single project snapshot. ESLint keeps its host
+            // alive across edits and must invalidate dependencies between calls.
+            FileScope::Configured => {}
+            FileScope::AllowVirtual => project.refresh_dependencies(&self.workspace_root)?,
         }
-        if self.scope == FileScope::Configured || kind.is_none() {
-            let language = Language::from_path(Path::new(path)).unwrap_or(Language::GraphQL);
-            project.host.add_file(
-                &file_path,
-                source,
-                language,
-                kind.unwrap_or(DocumentKind::Executable),
-            );
-        }
+        let file_path = project.update_source(&canonical, source);
 
-        // Apply per-call rule overrides on top of the persistent config for
-        // the duration of this lint call, then restore. ESLint passes per-
-        // rule options through `rules: { rule: [severity, options] }` and
-        // the shim forwards them here so they take precedence over whatever
-        // `.graphqlrc.yaml` provided. Restoration keeps subsequent calls
-        // (and other consumers of the same host) on the persistent config.
+        // Rule options apply only to this call; later files keep the project config.
         let restore = if let Some(overrides) = overrides.filter(|m| !m.is_empty()) {
             let original = project.host.lint_config();
             let merged = (*original).clone().with_overrides(overrides);
@@ -186,20 +154,24 @@ impl NapiAnalysisHost {
             None
         };
 
+        let original_suppressions = project
+            .host
+            .set_eslint_suppressions_enabled(!skip_eslint_suppressions);
         let diagnostics = {
             let snapshot = project.host.snapshot();
             snapshot.all_diagnostics_for_file(&file_path)
         };
 
+        project
+            .host
+            .set_eslint_suppressions_enabled(original_suppressions);
         if let Some(original) = restore {
             project.host.set_lint_config((*original).clone());
         }
 
-        diagnostics
+        Ok(diagnostics)
     }
 
-    /// Only virtual documents may fall back to the sole project when no
-    /// configured globs match.
     fn project_for_file(&self, canonical: &Path) -> Option<usize> {
         for (idx, p) in self.projects.iter().enumerate() {
             if p.config.matches_file(canonical, &self.workspace_root) {
@@ -219,13 +191,211 @@ impl NapiAnalysisHost {
         if unconstrained.len() == 1 {
             return Some(unconstrained[0]);
         }
-        // Single-project default: even if it has constraints, treat it as
-        // the catch-all (matches the legacy single-project behavior where
-        // any unmatched file still got linted against the only project).
+        // A single project also owns files outside its discovery patterns.
         if self.projects.len() == 1 {
             return Some(0);
         }
         None
+    }
+}
+
+impl ProjectState {
+    fn load(
+        project: &graphql_config::ProjectConfig,
+        base_dir: &Path,
+        scope: FileScope,
+    ) -> anyhow::Result<Self> {
+        let mut state = Self {
+            config: project.clone(),
+            host: AnalysisHost::new(),
+            known_files: HashMap::new(),
+        };
+        if let Some(lint_value) = project.lint() {
+            let lint_config = serde_json::from_value::<graphql_linter::LintConfig>(lint_value)?;
+            if let Err(e) = lint_config.validate() {
+                return Err(anyhow::anyhow!("Invalid lint configuration:\n\n{e}"));
+            }
+            state.host.set_lint_config(lint_config);
+        }
+
+        let extract_value = project.extract_config()?;
+        let extract_config = graphql_extract::resolve_for_documents(extract_value.as_ref());
+        state.host.set_extract_config(extract_config);
+
+        let schema_result = state.host.load_schemas_from_config(project, base_dir)?;
+        if scope == FileScope::Configured {
+            anyhow::ensure!(
+                schema_result.pending_introspections.is_empty(),
+                "Remote introspection required. Use a local schema."
+            );
+            anyhow::ensure!(
+                !schema_result.has_no_user_schema(),
+                "No local schema files loaded"
+            );
+        }
+        let resolved_schema = project
+            .resolved_schema()
+            .map(|path| canonicalize_or(&base_dir.join(path)));
+        for path in &schema_result.loaded_paths {
+            let language = language_and_kind_from_path(&path.to_string_lossy()).0;
+            state.remember_file(path, language, DocumentKind::Schema);
+            if let Some(file) = state.known_files.get_mut(&canonicalize_or(path)) {
+                file.reload_schema |= path
+                    .extension()
+                    .is_some_and(|extension| extension == "json")
+                    || resolved_schema.as_ref() == Some(&canonicalize_or(path));
+            }
+        }
+
+        let extract_config = state.host.get_extract_config();
+        let (loaded, _result) =
+            state
+                .host
+                .load_documents_from_config(project, base_dir, &extract_config);
+        for file in &loaded {
+            let path = file_path_to_pathbuf(&file.path);
+            state.remember_file(&path, file.language, file.document_kind);
+        }
+
+        Ok(state)
+    }
+
+    fn remember_file(&mut self, path: &Path, language: Language, document_kind: DocumentKind) {
+        let file_path = FilePath::new(graphql_ide::path_to_file_uri(path));
+        let disk_source = std::fs::read_to_string(path).ok();
+        let registered_source = self.host.snapshot().file_content(&file_path);
+        let transformed = registered_source != disk_source;
+        self.known_files.insert(
+            canonicalize_or(path),
+            KnownFile {
+                path: file_path,
+                language,
+                document_kind,
+                disk_source,
+                disk_fingerprint: FileFingerprint::read(path),
+                overlay: None,
+                transformed,
+                reload_schema: transformed && document_kind.is_schema(),
+            },
+        );
+    }
+
+    fn update_source(&mut self, path: &Path, source: &str) -> FilePath {
+        let file = self
+            .known_files
+            .entry(path.to_path_buf())
+            .or_insert_with(|| {
+                let (language, document_kind) =
+                    language_and_kind_from_path(&path.to_string_lossy());
+                KnownFile {
+                    path: FilePath::from_path(path),
+                    language,
+                    document_kind,
+                    disk_source: std::fs::read_to_string(path).ok(),
+                    disk_fingerprint: FileFingerprint::read(path),
+                    overlay: None,
+                    transformed: false,
+                    reload_schema: false,
+                }
+            });
+        if file.transformed {
+            let prefix = format!("{}#L", file.path.as_str());
+            for registered_path in self.host.files() {
+                if registered_path.as_str().starts_with(&prefix) {
+                    self.host.remove_file(&registered_path);
+                }
+            }
+            file.transformed = false;
+        }
+        self.host
+            .add_file(&file.path, source, file.language, file.document_kind);
+        file.overlay = (file.disk_source.as_deref() != Some(source)).then(|| source.to_string());
+        file.path.clone()
+    }
+
+    fn refresh_dependencies(&mut self, base_dir: &Path) -> anyhow::Result<()> {
+        let changes: Vec<_> = self
+            .known_files
+            .iter()
+            .filter_map(|(path, file)| {
+                let fingerprint = FileFingerprint::read(path);
+                if fingerprint == file.disk_fingerprint {
+                    return None;
+                }
+                let source = std::fs::read_to_string(path).ok();
+                Some((path.clone(), source, fingerprint))
+            })
+            .collect();
+
+        if changes.iter().any(|(path, source, _)| {
+            let file = &self.known_files[path];
+            file.reload_schema && source != &file.disk_source
+        }) {
+            // The schema loader owns JSON introspection and split embedded schema entries.
+            let overlays: Vec<_> = self
+                .known_files
+                .iter()
+                .filter(|(path, file)| {
+                    !changes
+                        .iter()
+                        .any(|(changed, source, _)| changed == *path && source != &file.disk_source)
+                })
+                .filter_map(|(path, file)| {
+                    file.overlay
+                        .as_ref()
+                        .map(|source| (path.clone(), file.clone(), source.clone()))
+                })
+                .collect();
+            let missing: Vec<_> = changes
+                .iter()
+                .filter(|(_, source, _)| source.is_none())
+                .map(|(path, _, fingerprint)| {
+                    let mut file = self.known_files[path].clone();
+                    file.disk_source = None;
+                    file.disk_fingerprint = fingerprint.clone();
+                    file.overlay = None;
+                    (path.clone(), file)
+                })
+                .collect();
+            let mut refreshed = Self::load(&self.config, base_dir, FileScope::AllowVirtual)?;
+            refreshed.known_files.extend(missing);
+            for (path, file, source) in overlays {
+                refreshed.known_files.entry(path.clone()).or_insert(file);
+                refreshed.update_source(&path, &source);
+            }
+            *self = refreshed;
+            return Ok(());
+        }
+
+        for (path, source, fingerprint) in changes {
+            let Some(file) = self.known_files.get_mut(&path) else {
+                continue;
+            };
+            file.disk_fingerprint = fingerprint;
+            if source == file.disk_source {
+                continue;
+            }
+            if let Some(source) = &source {
+                self.host
+                    .add_file(&file.path, source, file.language, file.document_kind);
+            } else {
+                self.host.remove_file(&file.path);
+            }
+            file.disk_source = source;
+            file.overlay = None;
+        }
+        Ok(())
+    }
+}
+
+fn language_and_kind_from_path(path: &str) -> (Language, DocumentKind) {
+    match Path::new(path).extension().and_then(|e| e.to_str()) {
+        Some("ts" | "tsx") => (Language::TypeScript, DocumentKind::Executable),
+        Some("js" | "jsx" | "mjs" | "cjs") => (Language::JavaScript, DocumentKind::Executable),
+        Some("vue") => (Language::Vue, DocumentKind::Executable),
+        Some("svelte") => (Language::Svelte, DocumentKind::Executable),
+        Some("astro") => (Language::Astro, DocumentKind::Executable),
+        _ => (Language::GraphQL, DocumentKind::Executable),
     }
 }
 
@@ -235,14 +405,14 @@ fn canonicalize_or(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
 }
 
-fn file_path_to_pathbuf(fp: &FilePath) -> Option<PathBuf> {
+fn file_path_to_pathbuf(fp: &FilePath) -> PathBuf {
     let s = fp.as_str();
     let rest = s.strip_prefix("file://").unwrap_or(s);
     // On Windows, `file:///C:/foo` leaves `/C:/foo` after the strip — drop the
     // extra leading slash so `C:/foo` round-trips as a valid path.
     if cfg!(windows) && rest.starts_with('/') && rest.len() > 3 && rest.as_bytes()[2] == b':' {
-        Some(PathBuf::from(&rest[1..]))
+        PathBuf::from(&rest[1..])
     } else {
-        Some(PathBuf::from(rest))
+        PathBuf::from(rest)
     }
 }
