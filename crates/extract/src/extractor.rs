@@ -1,9 +1,11 @@
 use crate::{ExtractError, Language, Position, Range, Result, SourceLocation};
 use serde::de::{self, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
+use std::collections::HashSet;
 use std::fmt;
 use std::fs;
 use std::path::Path;
+use swc_common::BytePos;
 
 /// Configuration for extracting GraphQL from TypeScript/JavaScript.
 ///
@@ -26,7 +28,7 @@ pub struct ExtractConfig {
     pub modules: Vec<ModuleConfig>,
 
     /// Magic comment recognized for ``/* graphql */ `...` `` extraction.
-    /// Default: `"graphql"` (matches pluck).
+    /// The default `"graphql"` is case-insensitive. Custom markers match exactly.
     #[serde(default = "default_gql_magic_comment")]
     pub gql_magic_comment: String,
 
@@ -318,6 +320,7 @@ fn extract_from_js_family(
     config: &ExtractConfig,
     path: &str,
 ) -> Result<Vec<ExtractedGraphQL>> {
+    use swc_common::comments::{CommentKind, SingleThreadedComments};
     use swc_common::sync::Lrc;
     use swc_common::{FileName, SourceMap};
     use swc_core::ecma::ast::EsVersion;
@@ -350,13 +353,42 @@ fn extract_from_js_family(
         _ => unreachable!("extract_from_js_family only handles JS/TS"),
     };
 
-    let module = parse_file_as_module(&source_file, syntax, EsVersion::EsNext, None, &mut vec![])
-        .map_err(|e| ExtractError::Parse {
+    let comments = SingleThreadedComments::default();
+    let module = parse_file_as_module(
+        &source_file,
+        syntax,
+        EsVersion::EsNext,
+        Some(&comments),
+        &mut vec![],
+    )
+    .map_err(|e| ExtractError::Parse {
         path: std::path::PathBuf::from(path),
         message: format!("SWC parse error: {e:?}"),
     })?;
 
-    let mut visitor = GraphQLVisitor::new(source, config);
+    // SWC may attach a marker to the previous token (e.g. after a semicolon).
+    // Only the next non-whitespace position can start a marked literal.
+    let (leading, trailing) = comments.borrow_all();
+    let magic_literal_positions = leading
+        .values()
+        .chain(trailing.values())
+        .flatten()
+        .filter(|comment| {
+            let marker = comment.text.trim();
+            comment.kind == CommentKind::Block
+                && !marker.is_empty()
+                && (marker == config.gql_magic_comment
+                    || (config.gql_magic_comment == "graphql"
+                        && marker.eq_ignore_ascii_case("graphql")))
+        })
+        .map(|comment| {
+            let end = (comment.span.hi - source_file.start_pos).0 as usize;
+            let after = &source_file.src[end..];
+            comment.span.hi + BytePos((after.len() - after.trim_start().len()) as u32)
+        })
+        .collect();
+
+    let mut visitor = GraphQLVisitor::new(source, config, magic_literal_positions);
     module.visit_with(&mut visitor);
 
     Ok(visitor.extracted)
@@ -561,21 +593,24 @@ struct GraphQLVisitor<'a> {
     /// Local binding names imported from a recognized module that satisfy
     /// the module's identifier rule. Pluck-aligned: only entries here plus
     /// `globalGqlIdentifierName` are accepted as GraphQL tags.
-    defined_identifiers: std::collections::HashSet<String>,
-    /// Track comments for magic comment detection
-    pending_comments: Vec<(usize, String)>,
+    defined_identifiers: HashSet<String>,
+    magic_literal_positions: HashSet<BytePos>,
     /// Declaration range set by `visit_var_decl`/`visit_export_decl` for single-declarator statements
     current_declaration_range: Option<(usize, usize)>,
 }
 
 impl<'a> GraphQLVisitor<'a> {
-    fn new(source: &'a str, config: &'a ExtractConfig) -> Self {
+    fn new(
+        source: &'a str,
+        config: &'a ExtractConfig,
+        magic_literal_positions: HashSet<BytePos>,
+    ) -> Self {
         Self {
             source,
             config,
             extracted: Vec::new(),
-            defined_identifiers: std::collections::HashSet::new(),
-            pending_comments: Vec::new(),
+            defined_identifiers: HashSet::new(),
+            magic_literal_positions,
             current_declaration_range: None,
         }
     }
@@ -600,39 +635,25 @@ impl<'a> GraphQLVisitor<'a> {
         tpl: &swc_core::ecma::ast::Tpl,
         tag_name: Option<String>,
     ) -> Option<ExtractedGraphQL> {
-        if tpl.quasis.is_empty() {
+        // Only static templates have a contiguous GraphQL source.
+        let [quasi] = tpl.quasis.as_slice() else {
             return None;
-        }
-
-        // For now, only support templates without expressions
-        if tpl.exprs.is_empty() && tpl.quasis.len() == 1 {
-            let quasi = &tpl.quasis[0];
-            let raw_str = String::from_utf8_lossy(quasi.raw.as_bytes());
-
-            // Calculate positions
-            let start_offset = quasi.span.lo.0 as usize - 1; // -1 to account for SWC byte offset
-            let length = raw_str.len();
-
-            let start_pos = position_from_offset(self.source, start_offset);
-            let end_pos = position_from_offset(self.source, start_offset + length);
-
-            return Some(ExtractedGraphQL {
-                source: raw_str.to_string(),
-                location: SourceLocation::new(start_offset, length, Range::new(start_pos, end_pos)),
-                tag_name,
-                declaration_range: self.current_declaration_range,
-            });
-        }
-
-        None
+        };
+        let start = quasi.span.lo.0 as usize - 1;
+        Some(self.literal(start, quasi.raw.to_string(), tag_name))
     }
 
-    /// Check if there's a magic comment before this position
-    fn check_magic_comment(&self, pos: usize) -> bool {
-        // Look for a comment that precedes this position
-        self.pending_comments.iter().any(|(comment_pos, content)| {
-            *comment_pos < pos && content.trim() == self.config.gql_magic_comment
-        })
+    fn literal(&self, start: usize, source: String, tag_name: Option<String>) -> ExtractedGraphQL {
+        let range = Range::new(
+            position_from_offset(self.source, start),
+            position_from_offset(self.source, start + source.len()),
+        );
+        ExtractedGraphQL {
+            location: SourceLocation::new(start, source.len(), range),
+            source,
+            tag_name,
+            declaration_range: self.current_declaration_range,
+        }
     }
 }
 
@@ -792,11 +813,9 @@ impl swc_core::ecma::visit::Visit for GraphQLVisitor<'_> {
         tagged.visit_children_with(self);
     }
 
-    /// Visit call expressions to handle cases like:
-    /// - gql(/* GraphQL */ "query")
-    /// - graphql(`query { ... }`, [fragment1, fragment2])
+    /// Recognize calls like ``graphql(`query { ... }`, [fragment])``.
     fn visit_call_expr(&mut self, call: &swc_core::ecma::ast::CallExpr) {
-        use swc_core::ecma::ast::{Callee, Expr, Lit};
+        use swc_core::ecma::ast::{Callee, Expr};
         use swc_core::ecma::visit::VisitWith;
 
         let tag_name = match &call.callee {
@@ -819,117 +838,43 @@ impl swc_core::ecma::visit::Visit for GraphQLVisitor<'_> {
             _ => None,
         };
 
-        // If this is a valid GraphQL tag function call, check the first argument
-        if let Some(tag) = tag_name {
-            if let Some(first_arg) = call.args.first() {
-                match &*first_arg.expr {
-                    // Handle template literal: graphql(`query { ... }`)
-                    Expr::Tpl(tpl) => {
-                        if let Some(extracted) = self.extract_template_literal(tpl, Some(tag)) {
-                            self.extracted.push(extracted);
-                        }
-                    }
-                    // Handle string literal with magic comment: gql(/* GraphQL */ "query")
-                    Expr::Lit(Lit::Str(str_lit)) => {
-                        let pos = str_lit.span.lo.0 as usize;
-                        if self.check_magic_comment(pos) {
-                            let start_offset = str_lit.span.lo.0 as usize - 1;
-                            let content =
-                                String::from_utf8_lossy(str_lit.value.as_bytes()).to_string();
-                            let length = content.len();
-
-                            let start_pos = position_from_offset(self.source, start_offset);
-                            let end_pos = position_from_offset(self.source, start_offset + length);
-
-                            self.extracted.push(ExtractedGraphQL {
-                                source: content,
-                                location: SourceLocation::new(
-                                    start_offset,
-                                    length,
-                                    Range::new(start_pos, end_pos),
-                                ),
-                                tag_name: None,
-                                declaration_range: self.current_declaration_range,
-                            });
-                        }
-                    }
-                    _ => {}
-                }
-            }
-        } else {
-            // Not a GraphQL tag function, check for magic comments in string arguments
-            for arg in &call.args {
-                if let Expr::Lit(Lit::Str(str_lit)) = &*arg.expr {
-                    let pos = str_lit.span.lo.0 as usize;
-                    if self.check_magic_comment(pos) {
-                        let start_offset = str_lit.span.lo.0 as usize - 1;
-                        let content = String::from_utf8_lossy(str_lit.value.as_bytes()).to_string();
-                        let length = content.len();
-
-                        let start_pos = position_from_offset(self.source, start_offset);
-                        let end_pos = position_from_offset(self.source, start_offset + length);
-
-                        self.extracted.push(ExtractedGraphQL {
-                            source: content,
-                            location: SourceLocation::new(
-                                start_offset,
-                                length,
-                                Range::new(start_pos, end_pos),
-                            ),
-                            tag_name: None,
-                            declaration_range: self.current_declaration_range,
-                        });
-                    }
-                }
+        if let (Some(tag), Some(Expr::Tpl(tpl))) =
+            (tag_name, call.args.first().map(|arg| &*arg.expr))
+        {
+            // A template in a recognized call can also have a magic comment.
+            // Prefer the call's tag and avoid emitting the same literal twice.
+            self.magic_literal_positions.remove(&tpl.span.lo);
+            if let Some(extracted) = self.extract_template_literal(tpl, Some(tag)) {
+                self.extracted.push(extracted);
             }
         }
 
-        // Continue traversal into child nodes
         call.visit_children_with(self);
     }
 
-    /// Visit variable declarations to handle magic comments
-    fn visit_var_declarator(&mut self, decl: &swc_core::ecma::ast::VarDeclarator) {
+    fn visit_expr(&mut self, expr: &swc_core::ecma::ast::Expr) {
         use swc_core::ecma::ast::{Expr, Lit};
         use swc_core::ecma::visit::VisitWith;
-        if let Some(init) = &decl.init {
-            match &**init {
-                Expr::Lit(Lit::Str(str_lit)) => {
-                    let pos = str_lit.span.lo.0 as usize;
-                    if self.check_magic_comment(pos) {
-                        let start_offset = str_lit.span.lo.0 as usize - 1;
-                        let content = String::from_utf8_lossy(str_lit.value.as_bytes()).to_string();
-                        let length = content.len();
 
-                        let start_pos = position_from_offset(self.source, start_offset);
-                        let end_pos = position_from_offset(self.source, start_offset + length);
-
-                        self.extracted.push(ExtractedGraphQL {
-                            source: content,
-                            location: SourceLocation::new(
-                                start_offset,
-                                length,
-                                Range::new(start_pos, end_pos),
-                            ),
-                            tag_name: None,
-                            declaration_range: self.current_declaration_range,
-                        });
-                    }
+        match expr {
+            Expr::Tpl(tpl) if self.magic_literal_positions.contains(&tpl.span.lo) => {
+                if let Some(block) = self.extract_template_literal(tpl, None) {
+                    self.extracted.push(block);
                 }
-                Expr::Tpl(tpl) => {
-                    let pos = tpl.span.lo.0 as usize;
-                    if self.check_magic_comment(pos) {
-                        if let Some(extracted) = self.extract_template_literal(tpl, None) {
-                            self.extracted.push(extracted);
-                        }
-                    }
-                }
-                _ => {}
             }
+            // Decoding JS escapes would shift diagnostic and edit positions.
+            Expr::Lit(Lit::Str(string))
+                if self.magic_literal_positions.contains(&string.span.lo)
+                    && string.raw.as_deref().is_some_and(|raw| !raw.contains('\\')) =>
+            {
+                // SWC positions start at 1. The opening quote takes one byte.
+                let start = string.span.lo.0 as usize;
+                let content = string.value.to_string_lossy().into_owned();
+                self.extracted.push(self.literal(start, content, None));
+            }
+            _ => {}
         }
-
-        // Continue traversal into child nodes
-        decl.visit_children_with(self);
+        expr.visit_children_with(self);
     }
 }
 
@@ -1107,6 +1052,78 @@ query GetUser {
 
     mod typescript_tests {
         use super::*;
+
+        #[test]
+        fn magic_comment_extracts_standalone_document_without_relay_tags() {
+            let config = resolve_for_documents(Some(&serde_json::json!({
+                "modules": [{ "name": "graphql-modules", "identifier": "gql" }],
+                "globalGqlIdentifierName": false
+            })));
+            let source = r"import { graphql } from 'react-relay';
+import { gql } from 'graphql-modules';
+/* GraphQL */ `query Client { hello }`;
+graphql`query Relay { hello }`;
+gql`query Server { hello }`;
+";
+            let blocks =
+                extract_from_source(source, Language::TypeScript, &config, "client.ts").unwrap();
+
+            assert_eq!(blocks.len(), 2);
+            assert_eq!(blocks[0].source, "query Client { hello }");
+            assert_eq!(
+                blocks[0].location.offset,
+                source.find("query Client").unwrap()
+            );
+            assert_eq!(blocks[0].location.range.start, Position::new(2, 15));
+            assert_eq!(blocks[0].tag_name, None);
+            assert_eq!(blocks[1].source, "query Server { hello }");
+        }
+
+        #[test]
+        fn magic_comments_mark_only_the_adjacent_static_literal() {
+            let source = r"const assigned = /* graphql */ `{ a }`;
+const unrelated = `ignore me`;
+render(/* GraphQL */ '{ b }');
+graphql(/* GraphQL */ `{ c }`); /* GraphQL */ `{ d }`;
+/* GraphQL */ /* another comment */ `ignored`;
+/* GraphQL */ `{ ${field} }`;
+/* GraphQL */ 'query X {\n field }';
+// /* GraphQL */
+`ignore me`;
+";
+            let blocks = extract_from_source(
+                source,
+                Language::JavaScript,
+                &ExtractConfig::default(),
+                "test.js",
+            )
+            .unwrap();
+
+            assert_eq!(blocks.len(), 4);
+            for (block, expected) in blocks.iter().zip(["{ a }", "{ b }", "{ c }", "{ d }"]) {
+                assert_eq!(block.source, expected);
+                let start = block.location.offset;
+                assert_eq!(&source[start..start + block.location.length], expected);
+            }
+            assert_eq!(blocks[2].tag_name.as_deref(), Some("graphql"));
+        }
+
+        #[test]
+        fn custom_magic_comment_replaces_default_marker() {
+            let config = ExtractConfig {
+                gql_magic_comment: "MyGQL".into(),
+                ..ExtractConfig::default()
+            };
+            let source = r"const a = /* graphql */ `ignored`;
+const b = /* mygql */ 'ignored';
+const c = /* MyGQL */ '{ hello }';
+";
+            let blocks =
+                extract_from_source(source, Language::TypeScript, &config, "test.ts").unwrap();
+            assert_eq!(blocks.len(), 1);
+            assert_eq!(blocks[0].source, "{ hello }");
+            assert_eq!(blocks[0].location.range.start, Position::new(2, 23));
+        }
 
         #[test]
         fn test_extract_tagged_template_with_import() {
