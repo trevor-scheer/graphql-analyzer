@@ -154,7 +154,10 @@ test("fails with a configuration error when the schema cannot be loaded", (t) =>
     },
     { "graphql-analyzer/validation": "error" },
   );
-  const result = spawnSync(process.execPath, [oxlint, "query.ts"], { cwd: root, encoding: "utf8" });
+  const result = spawnSync(process.execPath, [oxlint, "-f", "default", "query.ts"], {
+    cwd: root,
+    encoding: "utf8",
+  });
   assert.equal(result.status, 1);
   assert.match(result.stdout + result.stderr, /No local schema files loaded/);
 });
