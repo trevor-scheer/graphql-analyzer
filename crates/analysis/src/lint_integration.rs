@@ -587,6 +587,7 @@ fn filter_suppressed_diagnostics(
     content: FileContent,
     diagnostics: Vec<graphql_linter::LintDiagnostic>,
 ) -> Vec<graphql_linter::LintDiagnostic> {
+    let eslint_suppressions_enabled = db.eslint_suppressions_enabled();
     let file_text = content.text(db);
     let file_line_index = graphql_syntax::line_index(db, content);
     let file_ignores = graphql_linter::ignore::parse_ignore_directives(&file_text);
@@ -601,12 +602,14 @@ fn filter_suppressed_diagnostics(
                 let block_ignores = graphql_linter::ignore::parse_ignore_directives(block_source);
                 let block_suppressions =
                     graphql_linter::eslint_disable::Suppressions::from_source(block_source);
-                !graphql_linter::ignore::is_suppressed(&block_ignores, sl, &ld.rule)
-                    && !block_suppressions.is_suppressed(&ld.rule, sl as u32 + 1)
+                !(graphql_linter::ignore::is_suppressed(&block_ignores, sl, &ld.rule)
+                    || (eslint_suppressions_enabled
+                        && block_suppressions.is_suppressed(&ld.rule, sl as u32 + 1)))
             } else {
                 let (sl, _) = file_line_index.line_col(ld.span.start);
-                !graphql_linter::ignore::is_suppressed(&file_ignores, sl, &ld.rule)
-                    && !file_suppressions.is_suppressed(&ld.rule, sl as u32 + 1)
+                !(graphql_linter::ignore::is_suppressed(&file_ignores, sl, &ld.rule)
+                    || (eslint_suppressions_enabled
+                        && file_suppressions.is_suppressed(&ld.rule, sl as u32 + 1)))
             }
         })
         .collect()
@@ -627,6 +630,7 @@ fn convert_lint_diagnostics(
 ) -> Vec<Diagnostic> {
     use graphql_linter::DiagnosticSeverity as LintSev;
 
+    let file_text = content.text(db);
     let file_index = graphql_syntax::line_index(db, content);
     filter_suppressed_diagnostics(db, content, lint_diags)
         .into_iter()
@@ -640,6 +644,10 @@ fn convert_lint_diagnostics(
                 LintSev::Info => Severity::Info,
             };
 
+            let source_is_contiguous = ld.span.source.as_ref().is_none_or(|block_source| {
+                file_text.get(ld.span.byte_offset..ld.span.byte_offset + block_source.len())
+                    == Some(block_source.as_ref())
+            });
             let convert_fix = |f: &graphql_linter::CodeFix| -> crate::CodeFix {
                 let mut edits = Vec::with_capacity(f.edits.len());
                 for edit in &f.edits {
@@ -653,10 +661,16 @@ fn convert_lint_diagnostics(
                     edits,
                 }
             };
-            let fix = ld.fix.as_ref().map(&convert_fix);
+            // Cooked strings need an escape-aware source map before edits are safe.
+            let fix = ld
+                .fix
+                .as_ref()
+                .filter(|_| source_is_contiguous)
+                .map(&convert_fix);
             let suggestions = ld
                 .suggestions
                 .iter()
+                .filter(|_| source_is_contiguous)
                 .map(|s| crate::CodeSuggestion {
                     desc: s.desc.clone(),
                     fix: convert_fix(&s.fix),
@@ -695,6 +709,69 @@ fn convert_lint_diagnostics(
 /// canonical per-rule URL when the rule didn't set one explicitly.
 fn resolve_rule_url(explicit: Option<String>, rule_name: &str) -> String {
     explicit.unwrap_or_else(|| graphql_linter::rule_doc_url(rule_name))
+}
+
+#[cfg(test)]
+mod diagnostic_conversion_tests {
+    use super::*;
+
+    #[salsa::db]
+    #[derive(Clone, Default)]
+    struct TestDatabase {
+        storage: salsa::Storage<Self>,
+    }
+
+    #[salsa::db]
+    impl salsa::Database for TestDatabase {}
+
+    #[salsa::db]
+    impl graphql_syntax::GraphQLSyntaxDatabase for TestDatabase {}
+
+    #[salsa::db]
+    impl graphql_hir::GraphQLHirDatabase for TestDatabase {}
+
+    #[salsa::db]
+    impl GraphQLAnalysisDatabase for TestDatabase {}
+
+    #[test]
+    fn suppresses_edits_for_non_contiguous_embedded_source() {
+        let db = TestDatabase::default();
+        let source = r#"const query = "query Named { zebra\n apple }";"#;
+        let block = "query Named { zebra\n apple }";
+        let content = FileContent::new(&db, Arc::from(source));
+        let span = graphql_syntax::SourceSpan::with_block_context(
+            14,
+            25,
+            0,
+            "const query = ".len(),
+            Some(Arc::from(block)),
+        );
+        let mut diagnostic =
+            graphql_linter::LintDiagnostic::warning(span, "Sort fields", "alphabetize");
+        diagnostic.fix = Some(graphql_linter::CodeFix::new(
+            "Sort fields",
+            vec![graphql_linter::TextEdit::new(14, 25, "apple zebra")],
+        ));
+        diagnostic
+            .suggestions
+            .push(graphql_linter::CodeSuggestion::replace(
+                "Sort fields",
+                14,
+                25,
+                "apple zebra",
+            ));
+
+        let diagnostics = convert_lint_diagnostics(
+            &db,
+            content,
+            vec![diagnostic],
+            "alphabetize",
+            Severity::Warning,
+        );
+        assert_eq!(diagnostics.len(), 1);
+        assert!(diagnostics[0].fix.is_none());
+        assert!(diagnostics[0].suggestions.is_empty());
+    }
 }
 
 #[cfg(test)]
