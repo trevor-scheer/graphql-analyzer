@@ -640,7 +640,13 @@ impl<'a> GraphQLVisitor<'a> {
             return None;
         };
         let start = quasi.span.lo.0 as usize - 1;
-        Some(self.literal(start, quasi.raw.to_string(), tag_name))
+        // Measure the host range before decoding the template delimiter.
+        // Other backslashes belong to the GraphQL parser.
+        let mut block = self.literal(start, quasi.raw.to_string(), tag_name);
+        if block.source.contains("\\`") {
+            block.source = block.source.replace("\\`", "`");
+        }
+        Some(block)
     }
 
     fn literal(&self, start: usize, source: String, tag_name: Option<String>) -> ExtractedGraphQL {

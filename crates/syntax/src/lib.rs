@@ -180,7 +180,7 @@ pub fn parse(
 
     #[cfg(feature = "extract")]
     if metadata.language(db).requires_extraction() {
-        return extract_and_parse(db, &content.text(db), uri.as_str());
+        return extract_and_parse(db, content, uri.as_str());
     }
     // When the extract feature is off (wasm), all files parse as raw GraphQL.
     parse_graphql(&content.text(db), uri.as_str())
@@ -225,9 +225,10 @@ fn parse_graphql(content: &str, uri: &str) -> Parse {
 
 /// Extract GraphQL from TypeScript/JavaScript and parse each block
 #[cfg(feature = "extract")]
-fn extract_and_parse(db: &dyn GraphQLSyntaxDatabase, content: &str, uri: &str) -> Parse {
+fn extract_and_parse(db: &dyn GraphQLSyntaxDatabase, file: FileContent, uri: &str) -> Parse {
     use graphql_extract::{extract_from_source, ExtractConfig, Language};
 
+    let content = file.text(db);
     tracing::debug!(content_len = content.len(), "extract_and_parse called");
 
     let config = db
@@ -241,7 +242,7 @@ fn extract_and_parse(db: &dyn GraphQLSyntaxDatabase, content: &str, uri: &str) -
     );
 
     let language = Language::TypeScript;
-    let extracted = match extract_from_source(content, language, &config, uri) {
+    let extracted = match extract_from_source(&content, language, &config, uri) {
         Ok(blocks) => {
             tracing::debug!(blocks_extracted = blocks.len(), "Extraction successful");
             blocks
@@ -262,7 +263,7 @@ fn extract_and_parse(db: &dyn GraphQLSyntaxDatabase, content: &str, uri: &str) -
         let block_offset = block.location.offset;
         all_errors.extend(tree.errors().map(|e| ParseError {
             message: e.message().to_string(),
-            offset: block_offset + e.index(),
+            offset: line_index(db, file).host_offset(block_offset, e.index()),
         }));
 
         let ast = match apollo_compiler::ast::Document::parse(&block.source, uri) {
@@ -296,6 +297,8 @@ fn extract_and_parse(db: &dyn GraphQLSyntaxDatabase, content: &str, uri: &str) -
 pub struct LineIndex {
     /// Byte offset of the start of each line
     line_starts: Vec<usize>,
+    /// Byte offsets of the backslashes removed when extracting template literals.
+    escaped_backticks: Vec<usize>,
     /// Source text, needed for UTF-16 column conversions
     source: String,
 }
@@ -568,17 +571,56 @@ impl LineIndex {
     #[must_use]
     pub fn new(text: &str) -> Self {
         let mut line_starts = vec![0];
+        let mut escaped_backticks = Vec::new();
 
         for (i, c) in text.char_indices() {
             if c == '\n' {
                 line_starts.push(i + 1);
+            } else if c == '`' && i > 0 && text.as_bytes()[i - 1] == b'\\' {
+                escaped_backticks.push(i - 1);
             }
         }
 
         Self {
             line_starts,
+            escaped_backticks,
             source: text.to_string(),
         }
+    }
+
+    /// Whether the block starts immediately after a JS template delimiter.
+    #[must_use]
+    fn is_template(&self, block_offset: usize) -> bool {
+        block_offset > 0 && self.source.as_bytes().get(block_offset - 1) == Some(&b'`')
+    }
+
+    /// Escape the template delimiter when inserting GraphQL into the host.
+    #[must_use]
+    pub fn host_replacement(&self, block_offset: usize, text: &str) -> String {
+        if self.is_template(block_offset) {
+            text.replace('`', "\\`")
+        } else {
+            text.to_owned()
+        }
+    }
+
+    /// Map a byte offset in extracted GraphQL back to the original file.
+    /// Every decoded backtick occupies two bytes in the host template.
+    #[must_use]
+    pub fn host_offset(&self, block_offset: usize, relative: usize) -> usize {
+        let mut offset = block_offset + relative;
+        if !self.escaped_backticks.is_empty() && self.is_template(block_offset) {
+            let first = self
+                .escaped_backticks
+                .partition_point(|&pos| pos < block_offset);
+            for &pos in &self.escaped_backticks[first..] {
+                if pos >= offset {
+                    break;
+                }
+                offset += 1;
+            }
+        }
+        offset
     }
 
     /// Convert a byte offset to a line/column position (0-based).
@@ -718,6 +760,21 @@ pub trait GraphQLSyntaxDatabase: salsa::Database {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn escaped_backticks_are_local_to_each_template() {
+        let text = r#"gql`"\`a\`"`; gql`"\`b\`" type Query { hello: String }`;"#;
+        let index = LineIndex::new(text);
+        let block = text.find(r#""\`b"#).unwrap();
+        let description = r#""`b`""#;
+        let end = index.host_offset(block, description.len());
+        assert_eq!(
+            &text[block..end],
+            index.host_replacement(block, description)
+        );
+        assert_eq!(index.host_offset(0, end), end);
+        assert_eq!(index.host_replacement(0, description), description);
+    }
 
     #[test]
     fn test_line_index_new() {

@@ -132,10 +132,17 @@ impl ProjectLintRule for NoUnusedFragmentsRuleImpl {
                 {
                     let byte_offset = frag_info.name_span.byte_offset;
 
-                    // File-level keyword span for the diagnostic underline.
+                    // Deleting a declaration uses host coordinates, so the
+                    // diagnostic must also include any template escapes.
+                    let Some((content, _)) =
+                        graphql_base_db::file_lookup(db, project_files, frag_info.file_id)
+                    else {
+                        continue;
+                    };
+                    let index = graphql_syntax::line_index(db, content);
                     let file_span = graphql_syntax::SourceSpan {
-                        start: byte_offset + keyword_doc_start,
-                        end: byte_offset + keyword_doc_end,
+                        start: index.host_offset(byte_offset, keyword_doc_start),
+                        end: index.host_offset(byte_offset, keyword_doc_end),
                         source: None,
                         line_offset: 0,
                         byte_offset: 0,
