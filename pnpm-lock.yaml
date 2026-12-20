@@ -115,6 +115,16 @@ importers:
         specifier: ^7.0.1-rc
         version: 7.0.2
 
+  packages/oxlint-plugin:
+    dependencies:
+      '@graphql-analyzer/core':
+        specifier: 0.1.3
+        version: link:../core
+    devDependencies:
+      oxlint:
+        specifier: ^1.96.0
+        version: 1.96.0
+
   packages/web-ide:
     dependencies:
       monaco-editor:
