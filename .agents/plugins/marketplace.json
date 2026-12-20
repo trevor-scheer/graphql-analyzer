@@ -1,0 +1,12 @@
+{
+  "name": "graphql-analyzer",
+  "interface": { "displayName": "GraphQL Analyzer" },
+  "plugins": [
+    {
+      "name": "graphql-mcp",
+      "source": { "source": "local", "path": "./plugins/graphql-mcp" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Developer Tools"
+    }
+  ]
+}

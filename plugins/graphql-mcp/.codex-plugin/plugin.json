@@ -1,0 +1,8 @@
+{
+  "name": "graphql-mcp",
+  "version": "0.1.0",
+  "description": "Validate and lint GraphQL operations, inspect types, and navigate definitions and references with GraphQL Analyzer.",
+  "repository": "https://github.com/trevor-scheer/graphql-analyzer",
+  "license": "MIT OR Apache-2.0",
+  "mcpServers": "./.mcp.json"
+}
