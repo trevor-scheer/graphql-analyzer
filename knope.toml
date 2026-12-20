@@ -60,6 +60,10 @@ changelog = "packages/core/CHANGELOG.md"
 versioned_files = ["packages/eslint-plugin/package.json"]
 changelog = "packages/eslint-plugin/CHANGELOG.md"
 
+[packages.graphql-analyzer-oxlint-plugin]
+versioned_files = ["packages/oxlint-plugin/package.json"]
+changelog = "packages/oxlint-plugin/CHANGELOG.md"
+
 # GitHub integration for PR creation and releases
 [github]
 owner = "trevor-scheer"

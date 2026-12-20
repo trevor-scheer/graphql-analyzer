@@ -1,0 +1,103 @@
+---
+title: Oxlint Plugin
+description: Validate and lint GraphQL embedded in JavaScript and TypeScript using Oxlint.
+---
+
+Use `@graphql-analyzer/oxlint-plugin` to check embedded operations and schema definitions
+in the same command as your JavaScript and TypeScript. The plugin uses the native
+GraphQL Analyzer and runs without ESLint.
+
+## Install
+
+Use the npm distribution of Oxlint with [JS plugin support](https://oxc.rs/docs/guide/usage/linter/js-plugins).
+The plugin has been tested with Oxlint 1.96 and 1.98 on Node.js 24.
+
+```sh
+npm install --save-dev oxlint @graphql-analyzer/oxlint-plugin
+```
+
+## Configure the project
+
+Run Oxlint from the directory containing your GraphQL config or a directory below it.
+Use a local schema. The analyzer loads sibling operations and fragments from the
+configured paths even when you pass a single file to Oxlint.
+
+```yaml
+# .graphqlrc.yml
+schema: "server/**/*.graphql.ts"
+documents: "client/**/*.{js,jsx,ts,tsx}"
+```
+
+You can also point `schema` at a standalone file such as `schema.graphql`.
+Oxlint can use that schema to validate operations in host files. To get diagnostics
+on the standalone file itself, run [`graphql check`](/graphql-analyzer/cli/check/).
+
+## Enable checks
+
+Add the plugin and the rules you want to `.oxlintrc.json`.
+
+```json
+{
+  "jsPlugins": ["@graphql-analyzer/oxlint-plugin"],
+  "rules": {
+    "graphql-analyzer/validation": "error",
+    "graphql-analyzer/description-style": ["warn", { "style": "inline" }],
+    "graphql-analyzer/naming-convention": [
+      "error",
+      { "OperationDefinition": { "forbiddenSuffixes": ["Query"] } }
+    ],
+    "graphql-analyzer/no-duplicate-fields": "error"
+  }
+}
+```
+
+The `validation` rule reports syntax and schema errors, including unknown fields.
+For individual [lint rules](/graphql-analyzer/rules/catalog/), use kebab-case names
+such as `no-duplicate-fields` for `noDuplicateFields`. Oxlint controls severity.
+Enabling a rule in Oxlint replaces its GraphQL config options for the matching files.
+
+Run `npx oxlint server client`. With a schema that defines only `Query.hello`, this
+operation reports both the forbidden suffix on `GreetingQuery` and the unknown field
+`goodbye`.
+
+```ts
+// client/greeting.ts
+export const operation = /* GraphQL */ `
+  query GreetingQuery {
+    hello
+    goodbye
+  }
+`;
+```
+
+## Migrating from GraphQL ESLint
+
+Use the original JS and TS file paths in Oxlint overrides. The plugin reads the
+host file directly, so there's no processor or virtual `.graphql` glob to configure.
+
+If you use `graphql.config.js`, copy your paths into a [supported config file](/graphql-analyzer/configuration/config-file/).
+To keep Relay queries separate, add the following block to `.graphqlrc.yml`.
+It selects `gql` imported from `graphql-modules` and retains `/* GraphQL */`
+templates. It ignores unrelated tags, including `graphql` from `react-relay`.
+
+```yaml
+extensions:
+  graphql-analyzer:
+    extractConfig:
+      modules:
+        - name: graphql-modules
+          identifier: gql
+      globalGqlIdentifierName: false
+```
+
+## Path to full support
+
+- **Rule coverage.** Compare your existing schema and operation presets against the
+  enabled Oxlint rules before dropping ESLint. Preset compatibility and individual
+  switches for GraphQL specification checks still need work.
+- **Edits and editor updates.** The initial plugin reports CLI diagnostics. Autofixes
+  need tests that edits stay inside each template. Editor support needs to refresh
+  the project when a sibling document or schema changes.
+- **Standalone files.** Oxlint skips `.graphql` and `.gql` inputs. Follow the
+  [Oxlint language plugin work](https://github.com/oxc-project/oxc/issues/23207)
+  for support for additional file types.
