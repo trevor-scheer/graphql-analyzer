@@ -144,7 +144,8 @@ pub fn validate_file(
                         message,
                         range,
                         source: "validation".into(),
-                        code: None,
+                        code: validation_rule(apollo_diag.error.unstable_error_name())
+                            .map(Arc::from),
                         message_id: None,
                         fix: None,
                         suggestions: Vec::new(),
@@ -277,4 +278,49 @@ fn collect_fragment_spreads_from_selection_set(
             }
         }
     }
+}
+
+/// Use Apollo's diagnostic kind rather than matching translated error text.
+/// Unrecognized kinds remain available through the aggregate validation rule.
+pub(crate) fn validation_rule(kind: Option<&str>) -> Option<&'static str> {
+    Some(match kind? {
+        "UndefinedField" => "fields-on-correct-type",
+        "UndefinedDirective" | "UnsupportedLocation" => "known-directives",
+        "UndefinedArgument" => "known-argument-names",
+        "UndefinedFragment" => "known-fragment-names",
+        "UndefinedVariable" => "no-undefined-variables",
+        "UndefinedDefinition"
+        | "UndefinedTypeInNamedFragmentTypeCondition"
+        | "UndefinedTypeInInlineFragmentTypeCondition" => "known-type-names",
+        "RequiredArgument" => "provided-required-arguments",
+        "UniqueArgument" => "unique-argument-names",
+        "UniqueDirective" => "unique-directive-names-per-location",
+        "UniqueVariable" => "unique-variable-names",
+        "UniqueInputValue" => "unique-input-field-names",
+        "InvalidFragmentTarget" => "fragments-on-composite-type",
+        "InvalidFragmentSpread" => "possible-fragment-spread",
+        "RecursiveFragmentDefinition" => "no-fragment-cycles",
+        "VariableInputType" => "variables-are-input-types",
+        "DisallowedVariableUsage" => "variables-in-allowed-position",
+        "MissingSubselection" | "SubselectionOnScalarType" | "SubselectionOnEnumType" => {
+            "scalar-leafs"
+        }
+        "IntCoercionError"
+        | "FloatCoercionError"
+        | "UnsupportedValueType"
+        | "UndefinedEnumValue"
+        | "UndefinedInputValue"
+        | "RequiredField" => "value-literals-of-correct-type",
+        "TypeSystemDefinition" => "executable-definitions",
+        "AmbiguousAnonymousOperation" => "lone-anonymous-operation",
+        "OperationNameCollision" => "unique-operation-name",
+        "FragmentNameCollision" => "unique-fragment-name",
+        "SubscriptionUsesMultipleFields"
+        | "SubscriptionUsesIntrospection"
+        | "SubscriptionUsesConditionalSelection" => "one-field-subscriptions",
+        "ConflictingFieldType" | "ConflictingFieldName" | "ConflictingFieldArgument" => {
+            "overlapping-fields-can-be-merged"
+        }
+        _ => return None,
+    })
 }

@@ -23,7 +23,9 @@ function makeRule(name, description) {
       const { sourceCode } = context;
       if (!files.has(sourceCode)) files.set(sourceCode, { overrides: {} });
       const file = files.get(sourceCode);
-      if (name) {
+      if (name === "known-directives") {
+        file.ignoredDirectives = new Set(context.options[0]?.ignoreClientDirectives);
+      } else if (name) {
         const [options] = context.options;
         file.overrides[name] = options ? ["warn", options] : "warn";
       }
@@ -36,8 +38,13 @@ function makeRule(name, description) {
             JSON.stringify(file.overrides),
           );
           for (const d of file.diagnostics) {
-            // Syntax and schema validation have no configurable lint rule ID.
-            const rule = d.source === "graphql-linter" ? d.rule : null;
+            let rule = d.source === "graphql-linter" ? d.rule : null;
+            if (d.rule === "known-directives" && file.ignoredDirectives) {
+              rule = d.rule;
+              const line = sourceCode.lines[d.line - 1];
+              const directive = line.slice(d.column - 1).match(/^@[A-Za-z_][A-Za-z_0-9]*/)?.[0];
+              if (file.ignoredDirectives.has(directive)) continue;
+            }
             if (rule !== name) continue;
             context.report({
               message: d.message,
@@ -54,6 +61,7 @@ function makeRule(name, description) {
 }
 
 const rules = {
+  "known-directives": makeRule("known-directives", "Check directive names and locations"),
   validation: makeRule(null, "Check GraphQL syntax and validate against the schema"),
 };
 for (const { name, description } of core.getRules()) {

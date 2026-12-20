@@ -211,8 +211,8 @@ test("configures known directives without losing or duplicating other validation
     {
       ".graphqlrc.yml": "schema: schema.graphql\ndocuments: '*.ts'\n",
       "schema.graphql": "type Query { hello: String }",
-      "query.ts": "const query = gql`query Hello { hello @local @unexpected }`;",
-      "bad.ts": "const query = gql`query Bad { missing }`;",
+      "query.ts": "export const query = gql`query Hello { hello @local @unexpected }`;",
+      "bad.ts": "export const query = gql`query Bad { missing }`;",
     },
     {
       "graphql-analyzer/validation": "error",

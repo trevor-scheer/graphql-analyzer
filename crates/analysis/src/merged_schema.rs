@@ -69,7 +69,8 @@ fn collect_apollo_diagnostics(
                 message,
                 range,
                 source: "validation".into(),
-                code: None,
+                code: crate::validation::validation_rule(apollo_diag.error.unstable_error_name())
+                    .map(Arc::from),
                 message_id: None,
                 fix: None,
                 suggestions: Vec::new(),
