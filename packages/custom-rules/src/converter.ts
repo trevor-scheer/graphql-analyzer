@@ -1,10 +1,9 @@
 import { TokenKind, TypeInfo, visit, visitWithTypeInfo } from "graphql";
 import { QueryDocumentKeys } from "graphql/language/ast";
 import type { ASTNode, DocumentNode, GraphQLSchema, Token } from "graphql";
-import type { AST } from "eslint";
-import type { GraphQLESTreeNode, TypeInformation } from "./types";
+import type { GraphQLESTreeNode, SourceLocation, TypeInformation } from "./types";
 
-export const visitorKeys = Object.fromEntries([
+export const visitorKeys: Record<string, readonly string[]> = Object.fromEntries([
   ["Program", ["body"]],
   ...Object.entries(QueryDocumentKeys).map(([kind, keys]) => [
     kind,
@@ -69,7 +68,7 @@ export function convertDocument(document: DocumentNode, getSchema: () => GraphQL
       typeInfo: () => typeInfo(raw),
     });
   }
-  function location(start: number, end: number): AST.SourceLocation {
+  function location(start: number, end: number): SourceLocation {
     function position(offset: number) {
       let low = 0;
       let high = starts.length;
@@ -87,7 +86,7 @@ export function convertDocument(document: DocumentNode, getSchema: () => GraphQL
       type,
       value: token.value,
       loc: location(token.start, token.end),
-      range: [token.start, token.end] as AST.Range,
+      range: [token.start, token.end] as [number, number],
     };
   }
   const tokens = [];

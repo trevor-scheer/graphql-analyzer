@@ -1,10 +1,12 @@
-import type { GraphQLESLintRuleContext, ParserServices } from "./types";
+import type { ParserServices } from "./types";
 
-function services(context: GraphQLESLintRuleContext<any>): ParserServices {
+type RuleContext = { sourceCode: { parserServices: ParserServices } };
+
+function services(context: RuleContext): ParserServices {
   return context.sourceCode.parserServices;
 }
 
-export function requireGraphQLSchema(ruleId: string, context: GraphQLESLintRuleContext<any>) {
+export function requireGraphQLSchema(ruleId: string, context: RuleContext) {
   const schema = services(context)?.schema;
   if (!schema)
     throw new Error(
@@ -13,7 +15,7 @@ export function requireGraphQLSchema(ruleId: string, context: GraphQLESLintRuleC
   return schema;
 }
 
-export function requireGraphQLOperations(ruleId: string, context: GraphQLESLintRuleContext<any>) {
+export function requireGraphQLOperations(ruleId: string, context: RuleContext) {
   const siblings = services(context)?.siblingOperations;
   if (!siblings?.available)
     throw new Error(
