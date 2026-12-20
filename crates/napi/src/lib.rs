@@ -91,6 +91,26 @@ impl GraphqlProject {
         Ok(Self { host })
     }
 
+    /// Return contiguous GraphQL blocks for a configured file, using its project's tags.
+    #[napi]
+    pub fn extract_file(
+        &self,
+        path: String,
+        source: String,
+    ) -> napi::Result<Option<JsProjectFile>> {
+        self.host
+            .extract_file(&path, &source)
+            .map_err(|e| napi::Error::from_reason(e.to_string()))
+    }
+
+    /// Return the local schema and documents for a project ID from `extractFile`.
+    #[napi]
+    pub fn project_sources(&self, project: u32) -> napi::Result<Vec<JsProjectSource>> {
+        self.host
+            .project_sources(project)
+            .map_err(|e| napi::Error::from_reason(e.to_string()))
+    }
+
     #[napi]
     pub fn lint_file(
         &mut self,

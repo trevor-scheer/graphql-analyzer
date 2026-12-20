@@ -7,6 +7,8 @@ use parking_lot::Mutex;
 
 use graphql_ide::{AnalysisHost, DocumentKind, FilePath, Language};
 
+use crate::{JsProjectBlock, JsProjectFile, JsProjectSource};
+
 struct ProjectState {
     config: graphql_config::ProjectConfig,
     host: AnalysisHost,
@@ -117,6 +119,82 @@ impl NapiAnalysisHost {
             .map_or_else(graphql_extract::ExtractConfig::default, |p| {
                 p.host.get_extract_config()
             })
+    }
+
+    pub fn extract_file(&self, path: &str, source: &str) -> anyhow::Result<Option<JsProjectFile>> {
+        let canonical = canonicalize_or(Path::new(path));
+        let Some(index) = self.project_for_file(&canonical) else {
+            return Ok(None);
+        };
+        let project = &self.projects[index];
+        let Some(file) = project.known_files.get(&canonical) else {
+            return Ok(None);
+        };
+        let config = project.host.get_extract_config();
+        let mut extracted =
+            graphql_extract::extract_from_source(source, file.language, &config, path)?;
+        extracted.sort_by_key(|block| block.location.offset);
+        let mut blocks = Vec::new();
+        let (mut byte, mut utf16) = (0, 0);
+        for block in extracted {
+            let start = block.location.offset;
+            // Cooked strings cannot be mapped with a single offset.
+            if source.get(start..start + block.source.len()) != Some(block.source.as_str()) {
+                continue;
+            }
+            utf16 += source[byte..start].encode_utf16().count();
+            byte = start;
+            blocks.push(JsProjectBlock {
+                source: block.source,
+                offset: u32::try_from(utf16)?,
+            });
+        }
+        Ok((!blocks.is_empty()).then_some(JsProjectFile {
+            project: u32::try_from(index)?,
+            blocks,
+        }))
+    }
+
+    pub fn project_sources(&self, index: u32) -> anyhow::Result<Vec<JsProjectSource>> {
+        let project = self
+            .projects
+            .get(index as usize)
+            .ok_or_else(|| anyhow::anyhow!("Unknown GraphQL project {index}"))?;
+        let config = project.host.get_extract_config();
+        let snapshot = project.host.snapshot();
+        let mut files: Vec<_> = project.known_files.iter().collect();
+        files.sort_by_key(|(path, _)| *path);
+        let mut sources = Vec::new();
+        for (path, file) in files {
+            let schema = file.document_kind.is_schema();
+            if !schema && !project.config.matches_file(path, &self.workspace_root) {
+                continue;
+            }
+            let path = path.to_string_lossy().into_owned();
+            if file.language.requires_extraction() {
+                // A schema with multiple blocks may be split across virtual files.
+                // Extract from the cached host text to preserve each physical path.
+                if let Some(source) = &file.disk_source {
+                    for block in
+                        graphql_extract::extract_from_source(source, file.language, &config, &path)?
+                    {
+                        sources.push(JsProjectSource {
+                            path: path.clone(),
+                            source: block.source,
+                            schema,
+                        });
+                    }
+                }
+            } else if let Some(source) = snapshot.file_content(&file.path) {
+                // Includes SDL materialized from local introspection JSON.
+                sources.push(JsProjectSource {
+                    path,
+                    source,
+                    schema,
+                });
+            }
+        }
+        Ok(sources)
     }
 
     pub fn lint_file(

@@ -61,6 +61,26 @@ pub struct JsExtractedBlock {
 }
 
 #[napi(object)]
+pub struct JsProjectBlock {
+    pub source: String,
+    /// Start in the host file, in UTF-16 code units.
+    pub offset: u32,
+}
+
+#[napi(object)]
+pub struct JsProjectFile {
+    pub project: u32,
+    pub blocks: Vec<JsProjectBlock>,
+}
+
+#[napi(object)]
+pub struct JsProjectSource {
+    pub path: String,
+    pub source: String,
+    pub schema: bool,
+}
+
+#[napi(object)]
 pub struct JsRuleMeta {
     pub name: String,
     pub description: String,
