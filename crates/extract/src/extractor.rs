@@ -1109,6 +1109,28 @@ graphql(/* GraphQL */ `{ c }`); /* GraphQL */ `{ d }`;
         }
 
         #[test]
+        fn escaped_backticks_preserve_the_host_range() {
+            let source = r#"const schema = gql`"A \`field\`" type Query { hello: String }`;"#;
+            let blocks = extract_from_source(
+                source,
+                Language::TypeScript,
+                &ExtractConfig::default(),
+                "schema.ts",
+            )
+            .unwrap();
+
+            let block = &blocks[0];
+            assert_eq!(block.source, r#""A `field`" type Query { hello: String }"#);
+            let start = block.location.offset;
+            let end = start + block.location.length;
+            assert_eq!(
+                &source[start..end],
+                r#""A \`field\`" type Query { hello: String }"#
+            );
+            assert_eq!(block.location.range.end, position_from_offset(source, end));
+        }
+
+        #[test]
         fn custom_magic_comment_replaces_default_marker() {
             let config = ExtractConfig {
                 gql_magic_comment: "MyGQL".into(),
