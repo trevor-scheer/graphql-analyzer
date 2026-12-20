@@ -184,6 +184,7 @@ test("checks extension members at their original template locations", (t) => {
         \`;`,
     },
     {
+      "graphql-analyzer/validation": "error",
       "graphql-analyzer/description-style": ["error", { style: "inline" }],
       "graphql-analyzer/naming-convention": [
         "error",

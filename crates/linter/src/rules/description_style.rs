@@ -1,5 +1,8 @@
 use crate::diagnostics::{CodeSuggestion, LintDiagnostic, LintSeverity};
 use crate::traits::{LintRule, StandaloneSchemaLintRule};
+use apollo_compiler::ast::{
+    Definition, EnumValueDefinition, FieldDefinition, InputValueDefinition,
+};
 use apollo_compiler::Node;
 use graphql_base_db::{FileId, ProjectFiles};
 use graphql_syntax::DocumentRef;
@@ -118,73 +121,80 @@ impl DescriptionVisitor<'_> {
     fn walk_document(&mut self) {
         for definition in &self.doc.ast.definitions {
             match definition {
-                apollo_compiler::ast::Definition::ObjectTypeDefinition(d) => {
+                Definition::ObjectTypeDefinition(d) => {
                     let parent = format!("type \"{}\"", d.name);
                     self.check(d.description.as_ref(), &parent);
-                    for field in &d.fields {
-                        self.walk_field(field, &parent);
-                    }
+                    self.walk_fields(&d.fields, &parent);
                 }
-                apollo_compiler::ast::Definition::InterfaceTypeDefinition(d) => {
+                Definition::ObjectTypeExtension(d) => {
+                    let parent = format!("type \"{}\"", d.name);
+                    self.walk_fields(&d.fields, &parent);
+                }
+                Definition::InterfaceTypeDefinition(d) => {
                     let parent = format!("interface \"{}\"", d.name);
                     self.check(d.description.as_ref(), &parent);
-                    for field in &d.fields {
-                        self.walk_field(field, &parent);
-                    }
+                    self.walk_fields(&d.fields, &parent);
                 }
-                apollo_compiler::ast::Definition::UnionTypeDefinition(d) => {
-                    self.check(d.description.as_ref(), &format!("union \"{}\"", d.name));
+                Definition::InterfaceTypeExtension(d) => {
+                    let parent = format!("interface \"{}\"", d.name);
+                    self.walk_fields(&d.fields, &parent);
                 }
-                apollo_compiler::ast::Definition::EnumTypeDefinition(d) => {
+                Definition::EnumTypeDefinition(d) => {
                     let parent = format!("enum \"{}\"", d.name);
                     self.check(d.description.as_ref(), &parent);
-                    for value in &d.values {
-                        self.check(
-                            value.description.as_ref(),
-                            &format!("enum value \"{}\" in {parent}", value.value),
-                        );
-                    }
+                    self.walk_values(&d.values, &parent);
                 }
-                apollo_compiler::ast::Definition::ScalarTypeDefinition(d) => {
-                    self.check(d.description.as_ref(), &format!("scalar \"{}\"", d.name));
+                Definition::EnumTypeExtension(d) => {
+                    let parent = format!("enum \"{}\"", d.name);
+                    self.walk_values(&d.values, &parent);
                 }
-                apollo_compiler::ast::Definition::InputObjectTypeDefinition(d) => {
+                Definition::InputObjectTypeDefinition(d) => {
                     let parent = format!("input \"{}\"", d.name);
                     self.check(d.description.as_ref(), &parent);
-                    for field in &d.fields {
-                        self.check(
-                            field.description.as_ref(),
-                            &format!("input value \"{}\" in {parent}", field.name),
-                        );
-                    }
+                    self.walk_inputs(&d.fields, &parent);
                 }
-                apollo_compiler::ast::Definition::DirectiveDefinition(d) => {
+                Definition::InputObjectTypeExtension(d) => {
+                    let parent = format!("input \"{}\"", d.name);
+                    self.walk_inputs(&d.fields, &parent);
+                }
+                Definition::UnionTypeDefinition(d) => {
+                    self.check(d.description.as_ref(), &format!("union \"{}\"", d.name));
+                }
+                Definition::ScalarTypeDefinition(d) => {
+                    self.check(d.description.as_ref(), &format!("scalar \"{}\"", d.name));
+                }
+                Definition::DirectiveDefinition(d) => {
                     let parent = format!("directive \"{}\"", d.name);
                     self.check(d.description.as_ref(), &parent);
-                    for arg in &d.arguments {
-                        self.check(
-                            arg.description.as_ref(),
-                            &format!("input value \"{}\" in {parent}", arg.name),
-                        );
-                    }
+                    self.walk_inputs(&d.arguments, &parent);
                 }
-                // Type extensions don't carry descriptions in the spec.
                 _ => {}
             }
         }
     }
 
-    fn walk_field(
-        &mut self,
-        field: &Node<apollo_compiler::ast::FieldDefinition>,
-        parent_label: &str,
-    ) {
-        let field_label = format!("field \"{}\" in {parent_label}", field.name);
-        self.check(field.description.as_ref(), &field_label);
-        for arg in &field.arguments {
+    fn walk_fields(&mut self, fields: &[Node<FieldDefinition>], parent: &str) {
+        for field in fields {
+            let label = format!("field \"{}\" in {parent}", field.name);
+            self.check(field.description.as_ref(), &label);
+            self.walk_inputs(&field.arguments, &label);
+        }
+    }
+
+    fn walk_inputs(&mut self, fields: &[Node<InputValueDefinition>], parent: &str) {
+        for field in fields {
             self.check(
-                arg.description.as_ref(),
-                &format!("input value \"{}\" in {field_label}", arg.name),
+                field.description.as_ref(),
+                &format!("input value \"{}\" in {parent}", field.name),
+            );
+        }
+    }
+
+    fn walk_values(&mut self, values: &[Node<EnumValueDefinition>], parent: &str) {
+        for value in values {
+            self.check(
+                value.description.as_ref(),
+                &format!("enum value \"{}\" in {parent}", value.value),
             );
         }
     }
