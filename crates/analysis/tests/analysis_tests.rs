@@ -2528,7 +2528,7 @@ fn test_issue_645_field_usage_for_type_is_targeted() {
 }
 
 // ============================================================================
-// lint ignore comment tests
+// Lint diagnostics tests
 // ============================================================================
 
 /// Test database with recommended lint config enabled.
@@ -2552,6 +2552,99 @@ impl graphql_analysis::GraphQLAnalysisDatabase for LintTestDatabase {
     fn lint_config(&self) -> Arc<graphql_linter::LintConfig> {
         Arc::new(graphql_linter::LintConfig::recommended())
     }
+}
+
+fn embedded_diagnostics(source: &str) -> Arc<Vec<graphql_analysis::Diagnostic>> {
+    use graphql_test_utils::{file_content, file_metadata};
+
+    let mut db = LintTestDatabase::default();
+    let schema = file_content(&db, "type Query { hello: String }");
+    let schema_metadata = file_metadata(
+        &db,
+        0,
+        "schema.graphql",
+        Language::GraphQL,
+        DocumentKind::Schema,
+    );
+    let content = file_content(&db, source);
+    let metadata = file_metadata(
+        &db,
+        1,
+        "query.ts",
+        Language::TypeScript,
+        DocumentKind::Executable,
+    );
+    let files = create_project_files(
+        &mut db,
+        &[(FileId::new(0), schema, schema_metadata)],
+        &[(FileId::new(1), content, metadata)],
+    );
+
+    file_diagnostics(&db, content, metadata, Some(files))
+}
+
+#[test]
+fn test_embedded_lint_and_edits_use_host_columns() {
+    use graphql_analysis::{DiagnosticRange, Position};
+
+    // The emoji before the template takes two UTF-16 code units.
+    let diagnostics = embedded_diagnostics(
+        "import gql from 'graphql-tag';\n/* 🚀 */ const doc = gql`query Q { hello hello }`;",
+    );
+    let rule = |name| {
+        diagnostics
+            .iter()
+            .find(|d| d.code.as_deref() == Some(name))
+            .unwrap_or_else(|| panic!("Expected {name} in {diagnostics:?}"))
+    };
+    let expected = DiagnosticRange::new(Position::new(1, 41), Position::new(1, 46));
+    let duplicate = rule("noDuplicateFields");
+    assert_eq!(duplicate.range, expected);
+    assert_eq!(duplicate.suggestions[0].fix.edits[0].range, expected);
+    let redundant = rule("redundantFields");
+    assert_eq!(
+        redundant.fix.as_ref().map(|fix| fix.edits[0].range),
+        Some(expected)
+    );
+}
+
+#[test]
+fn test_embedded_validation_adjusts_columns_only_on_the_first_line() {
+    use graphql_analysis::{DiagnosticRange, Position};
+
+    let diagnostics = embedded_diagnostics(
+        "import gql from 'graphql-tag';\n/* 🚀 */ const doc = gql`query Q { missing\n  unknown }`;",
+    );
+    let range = |field: &str| {
+        diagnostics
+            .iter()
+            .find(|d| d.message.contains(field))
+            .unwrap_or_else(|| panic!("Expected an error for {field} in {diagnostics:?}"))
+            .range
+    };
+    assert_eq!(
+        range("unknown"),
+        DiagnosticRange::new(Position::new(2, 2), Position::new(2, 9))
+    );
+    assert_eq!(
+        range("missing"),
+        DiagnosticRange::new(Position::new(1, 35), Position::new(1, 42))
+    );
+}
+
+#[test]
+fn test_embedded_validation_reports_fragment_error_only_at_its_definition() {
+    let diagnostics = embedded_diagnostics(
+        "import gql from 'graphql-tag';\n\
+         const f = gql`fragment F on Query { missing }`;\n\
+         const q = gql`query Q { ...F }`;",
+    );
+    let errors: Vec<_> = diagnostics
+        .iter()
+        .filter(|d| d.message.contains("missing"))
+        .collect();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0].range.start.line, 1);
 }
 
 fn lint_test_file(db: &LintTestDatabase, source: &str) -> Vec<graphql_analysis::Diagnostic> {

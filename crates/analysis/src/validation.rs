@@ -1,4 +1,4 @@
-use crate::{Diagnostic, DiagnosticRange, GraphQLAnalysisDatabase, Position, Severity};
+use crate::{Diagnostic, DiagnosticRange, GraphQLAnalysisDatabase, Severity};
 use graphql_base_db::{FileContent, FileMetadata};
 use std::sync::Arc;
 
@@ -46,13 +46,10 @@ pub fn validate_file(
         .collect();
 
     let parse = graphql_syntax::parse(db, content, metadata);
-    let doc_uri = metadata.uri(db);
+    let file_index = graphql_syntax::line_index(db, content);
 
     // Unified: process all documents (works for both pure GraphQL and TS/JS)
     for doc in parse.documents() {
-        // Use document's line offset from extraction (0 for pure GraphQL files)
-        let line_offset_val = doc.line_offset;
-
         // Collect fragment names referenced by this document (transitively across files)
         // Uses the already-parsed tree to avoid redundant parsing
         let referenced_fragments =
@@ -114,33 +111,21 @@ pub fn validate_file(
             Err(error_list) => {
                 for apollo_diag in error_list.iter() {
                     use apollo_compiler::diagnostic::ToCliReport;
-                    if let Some(location) = apollo_diag.error.location() {
-                        let file_id = location.file_id();
-                        if let Some(source_file) = apollo_diag.sources.get(&file_id) {
-                            let diag_file_path = source_file.path();
-                            if diag_file_path != doc_uri.as_str() {
-                                continue;
-                            }
+                    let range = if let Some(location) = apollo_diag.error.location() {
+                        // Referenced fragments can share this URI but belong to another
+                        // template. Only the owning AST knows the correct block offset.
+                        if !doc.ast.sources.contains_key(&location.file_id()) {
+                            continue;
                         }
-                    }
-                    // Line offset adjusts positions since the AST was parsed without source offset
-                    let range = apollo_diag.line_column_range().map_or_else(
-                        DiagnosticRange::default,
-                        |loc_range| DiagnosticRange {
-                            start: Position {
-                                line: (loc_range.start.line.saturating_sub(1)
-                                    + line_offset_val as usize)
-                                    as u32,
-                                character: loc_range.start.column.saturating_sub(1) as u32,
-                            },
-                            end: Position {
-                                line: (loc_range.end.line.saturating_sub(1)
-                                    + line_offset_val as usize)
-                                    as u32,
-                                character: loc_range.end.column.saturating_sub(1) as u32,
-                            },
-                        },
-                    );
+                        DiagnosticRange::from_block_offsets(
+                            &file_index,
+                            doc.byte_offset,
+                            location.offset(),
+                            location.end_offset(),
+                        )
+                    } else {
+                        DiagnosticRange::default()
+                    };
                     let message: Arc<str> = Arc::from(apollo_diag.error.to_string());
                     if message.contains("must be used in an operation") {
                         continue;
