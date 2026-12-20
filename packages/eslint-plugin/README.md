@@ -8,12 +8,16 @@ a native addon, so performance matches the CLI.
 ## Install
 
 ```sh
-npm install --save-dev @graphql-analyzer/eslint-plugin@alpha
+npm install --save-dev @graphql-analyzer/eslint-plugin
 ```
 
-Requires Node.js 18+ and ESLint 8.40+ or 9.x (flat config only). The native
-addon ships as platform-specific optional dependencies; npm picks the right
-one for your machine automatically.
+The plugin requires Node.js 18 or later and ESLint flat config.
+Supported ESLint versions are `^8.40.0 || ^9.0.0 || ^10.0.0`.
+
+For ESLint 10, use plugin version 0.1.5 or later and check
+[ESLint 10’s Node.js requirements](https://eslint.org/docs/latest/use/migrate-to-10.0.0#drop-old-node).
+
+npm automatically installs the native addon for your platform.
 
 ## Usage
 

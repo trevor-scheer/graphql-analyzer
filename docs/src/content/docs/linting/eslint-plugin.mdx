@@ -11,19 +11,16 @@ analyzer does the real work via a native addon, so performance matches the CLI.
 
 ## Requirements
 
-- Node.js 18 or later
-- ESLint 8.40+ or 9.x (flat config only)
+The plugin requires Node.js 18 or later and ESLint flat config.
+Supported ESLint versions are `^8.40.0 || ^9.0.0 || ^10.0.0`.
+
+For ESLint 10, use plugin version 0.1.5 or later and check
+[ESLint 10’s Node.js requirements](https://eslint.org/docs/latest/use/migrate-to-10.0.0#drop-old-node).
 
 ## Installation
 
 ```sh
 npm install --save-dev @graphql-analyzer/eslint-plugin
-```
-
-During the alpha, install with the `alpha` dist-tag:
-
-```sh
-npm install --save-dev @graphql-analyzer/eslint-plugin@alpha
 ```
 
 The native addon is distributed as platform-specific optional dependencies
@@ -223,7 +220,7 @@ Current intentional gaps:
 
 See `packages/eslint-plugin/test/parity.test.mjs` for the full allowlist.
 
-## Known limitations (alpha)
+## Known limitations
 
 - ESLint legacy config (`.eslintrc`) is not supported — flat config only.
 - Autofix coverage matches upstream: `alphabetize` only. Other shared rules
