@@ -433,3 +433,59 @@ test("multi-project .graphqlrc routes files to matching project", async () => {
 // block; that's a host-side concern documented in
 // `docs/.../eslint-plugin.mdx`. We don't add a devDep on
 // `@typescript-eslint/parser` here just to assert that.
+
+test("validates embedded hosts once with the configured schema and sibling documents", async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), "graphql-validation-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  writeFileSync(path.join(root, ".graphqlrc.yml"), "schema: schema.js\ndocuments: client/*.js\n");
+  mkdirSync(path.join(root, "client"));
+  writeFileSync(
+    path.join(root, "schema.js"),
+    "export const schema = gql`type Query { hello: String }`;",
+  );
+  writeFileSync(
+    path.join(root, "client/other.js"),
+    "export const other = gql`query Greeting { hello }`;",
+  );
+  const source = [
+    "export const valid = gql`query Valid { hello }`;",
+    "export const invalid = /* GraphQL */ `query Greeting { nope }`;",
+    "export const directives = gql`query More { hello @local @unexpected }`;",
+  ].join("\n");
+  writeFileSync(path.join(root, "client/query.js"), source);
+  const eslint = new ESLint({
+    cwd: root,
+    overrideConfigFile: true,
+    overrideConfig: [
+      { files: ["**/*.js"], processor: plugin.processor },
+      {
+        files: ["**/*.graphql"],
+        languageOptions: { parser: plugin.parser },
+        plugins: { "@graphql-analyzer": plugin },
+        rules: {
+          ...plugin.configs["flat/operations-recommended"].rules,
+          "@graphql-analyzer/known-directives": ["warn", { ignoreClientDirectives: ["@local"] }],
+        },
+      },
+    ],
+  });
+  const [result] = await eslint.lintFiles(["client/query.js"]);
+  assert.deepEqual(
+    result.messages.map(({ ruleId, severity, line, column }) => [ruleId, severity, line, column]),
+    [
+      [
+        "@graphql-analyzer/unique-operation-name",
+        2,
+        2,
+        source.split("\n")[1].indexOf("Greeting") + 1,
+      ],
+      ["@graphql-analyzer/fields-on-correct-type", 2, 2, source.split("\n")[1].indexOf("nope") + 1],
+      [
+        "@graphql-analyzer/known-directives",
+        1,
+        3,
+        source.split("\n")[2].indexOf("@unexpected") + 1,
+      ],
+    ],
+  );
+});

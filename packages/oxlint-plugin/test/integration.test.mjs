@@ -205,3 +205,27 @@ test("checks extension members at their original template locations", (t) => {
     "getThree",
   ]);
 });
+test("configures known directives without losing or duplicating other validation errors", (t) => {
+  const root = project(
+    t,
+    {
+      ".graphqlrc.yml": "schema: schema.graphql\ndocuments: '*.ts'\n",
+      "schema.graphql": "type Query { hello: String }",
+      "query.ts": "const query = gql`query Hello { hello @local @unexpected }`;",
+      "bad.ts": "const query = gql`query Bad { missing }`;",
+    },
+    {
+      "graphql-analyzer/validation": "error",
+      "graphql-analyzer/known-directives": ["warn", { ignoreClientDirectives: ["@local"] }],
+    },
+  );
+  assert.deepEqual(
+    lint(root, "query.ts", "bad.ts")
+      .map((d) => [d.code, d.token, d.severity])
+      .sort(),
+    [
+      ["graphql-analyzer(known-directives)", "@unexpected", "warning"],
+      ["graphql-analyzer(validation)", "missing", "error"],
+    ],
+  );
+});
