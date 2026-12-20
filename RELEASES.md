@@ -13,6 +13,7 @@ and the `.github/workflows/release.yml` workflow.
 | `graphql-analyzer-mcp`           | Rust binary (GH Release)                  | independent      |
 | `graphql-analyzer-core`          | npm packages (6) — native addon           | 0.1.0-alpha.x    |
 | `graphql-analyzer-eslint-plugin` | npm package                               | 0.1.0-alpha.x    |
+| `graphql-analyzer-oxlint-plugin` | npm package                               | 0.1.0            |
 
 Each package is listed in `knope.toml` with its `versioned_files` and
 changelog location. Changesets target these package names.
@@ -74,6 +75,7 @@ The VS Code extension is packaged once per target (`darwin-arm64`, `darwin-x64`,
                        • platform stubs (5) ─────────────────► npm
                        • @graphql-analyzer/core ─────────────► npm
                        • @graphql-analyzer/eslint-plugin ────► npm
+                       • @graphql-analyzer/oxlint-plugin ────► npm
                      • update-homebrew-formula ──────────────► homebrew-tap
 ```
 
@@ -102,8 +104,9 @@ Short description of the user-facing change. ([#123](https://github.com/trevor-s
 | CLI feature or bug fix                      | `graphql-analyzer-cli`           |
 | LSP or VS Code extension change             | `graphql-analyzer-lsp`           |
 | MCP server change                           | `graphql-analyzer-mcp`           |
-| Native addon — Rust side or any npm package | `graphql-analyzer-core`          |
+| Native addon, dispatcher or platform change | `graphql-analyzer-core`          |
 | ESLint plugin (JS-only change)              | `graphql-analyzer-eslint-plugin` |
+| Oxlint plugin (JS-only change)              | `graphql-analyzer-oxlint-plugin` |
 | New lint rule                               | whichever consumers are affected |
 
 Shared crate changes (e.g., `graphql-linter`, `graphql-analysis`) don't have
@@ -112,17 +115,16 @@ component(s) the change reaches users through.
 
 ## npm publishing auth
 
-The workflow uses npm [Trusted Publishing](https://docs.npmjs.com/trusted-publishers)
-(OIDC) exclusively — no `NPM_TOKEN` secret lives in CI. Each of the seven
-`@graphql-analyzer/*` package names must be bound on npmjs.com to:
+The workflow uses npm [Trusted Publishing](https://docs.npmjs.com/trusted-publishers/)
+(OIDC). Configure each `@graphql-analyzer/*` package on npmjs.com to trust
+the `release.yml` workflow in `trevor-scheer/graphql-analyzer`. Leave the
+environment field empty.
 
-- Organization / user: `trevor-scheer`
-- Repository: `graphql-analyzer`
-- Workflow filename: `release.yml`
-- Environment: _(leave empty)_
-
-The binding is scoped to the workflow file, not to individual jobs — so the
-same binding authorizes `publish-vscode`, `publish-openvsx`, and `publish-npm`.
+Before the first release of a new package such as `@graphql-analyzer/oxlint-plugin`,
+make sure its name is registered on npm so you can configure the trusted publisher.
+[Staging a new package](https://docs.npmjs.com/staged-publishing/) reserves its
+name with a public placeholder. Make the first successful publish within two days of
+configuring the publisher to avoid having the binding expire.
 
 The `publish-npm` job sets `permissions: id-token: write` and runs
 `npm publish --provenance --access public` for every package. npm
@@ -131,13 +133,12 @@ publish.
 
 ### Publish ordering and idempotency
 
-The `publish-npm` job runs publishes in a fixed order: 5 platform stubs →
-`@graphql-analyzer/core` dispatcher → `@graphql-analyzer/eslint-plugin`. The
-order is mandatory — the dispatcher pins each platform stub via exact-version
-`optionalDependencies`, and the eslint-plugin pins the dispatcher via a normal
-exact-version dependency.
+The `publish-npm` job publishes the five platform stubs first, followed by
+`@graphql-analyzer/core`, then the ESLint and Oxlint plugins. The dispatcher pins
+each platform package in `optionalDependencies`. Both plugins pin the dispatcher
+in `dependencies`, so their releases must follow the corresponding core release.
 
-Each step short-circuits via `npm view <name>@<version>` if that version is
+The workflow skips a package if `npm view <name>@<version>` shows that version is
 already on the registry, so a re-run of a partially-completed job picks up where
 the failure left off.
 
@@ -155,6 +156,9 @@ pnpm --filter @graphql-analyzer/core run build:debug
 
 # Build the ESLint plugin
 pnpm --filter @graphql-analyzer/eslint-plugin run build
+
+# Exercise the Oxlint plugin against the local native addon
+pnpm --filter @graphql-analyzer/oxlint-plugin run test:unit
 ```
 
 ## Installation methods
@@ -199,6 +203,12 @@ Install from the Marketplace (`graphql-analyzer.graphql-analyzer`) or Open VSX.
 
 ```sh
 npm install --save-dev @graphql-analyzer/eslint-plugin
+```
+
+### Oxlint plugin
+
+```sh
+npm install --save-dev oxlint @graphql-analyzer/oxlint-plugin
 ```
 
 ## Troubleshooting
