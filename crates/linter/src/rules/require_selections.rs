@@ -246,6 +246,14 @@ struct CheckContext<'a> {
     require_all_fields: bool,
 }
 
+impl CheckContext<'_> {
+    fn is_union(&self, name: &str) -> bool {
+        self.schema_types
+            .get(name)
+            .is_some_and(|ty| ty.kind == graphql_hir::TypeDefKind::Union)
+    }
+}
+
 #[allow(clippy::only_used_in_recursion, clippy::too_many_arguments)]
 fn check_selection_set(
     selection_set: &cst::SelectionSet,
@@ -357,6 +365,8 @@ fn check_selection_set(
                         // spread fragments. We replicate that here.
                         check_fragment_body_violations(
                             &name_str,
+                            &fragment_spread,
+                            doc,
                             context,
                             checked_fragments,
                             diagnostics,
@@ -371,6 +381,22 @@ fn check_selection_set(
                         .and_then(|tc| tc.named_type())
                         .and_then(|nt| nt.name())
                         .map_or_else(|| parent_type_name.to_string(), |n| n.text().to_string());
+
+                    // An interface selection already checks its required fields across
+                    // all fragments. Only unions need a separate check per member.
+                    if inline_type != parent_type_name && context.is_union(parent_type_name) {
+                        check_selection_set(
+                            &nested_selection_set,
+                            &inline_type,
+                            &inline_type,
+                            context,
+                            visited_fragments,
+                            checked_fragments,
+                            diagnostics,
+                            doc,
+                        );
+                        continue;
+                    }
 
                     // Scan the inline fragment's selections to:
                     // 1. Collect fields that satisfy the *parent* type's required fields
@@ -446,6 +472,8 @@ fn check_selection_set(
 
                                         check_fragment_body_violations(
                                             &name_str,
+                                            &fragment_spread,
+                                            doc,
                                             context,
                                             checked_fragments,
                                             diagnostics,
@@ -457,30 +485,6 @@ fn check_selection_set(
                                 // Nested inline fragments handled by recursion
                             }
                         }
-                    }
-
-                    // When the inline fragment narrows to a concrete type (e.g.
-                    // `... on User { title }` inside a union/interface field),
-                    // check that the concrete type's required fields are satisfied.
-                    // The combined view is: parent-level fields already in
-                    // `found_fields` (e.g. `id` selected directly on the interface)
-                    // PLUS the inline fragment's own fields.
-                    //
-                    // We only do this when the type actually narrows — if the
-                    // inline fragment has the same type as the parent
-                    // (a bare `... { ... }`) the parent's own `required_fields`
-                    // check already covers it.
-                    if inline_type != parent_type_name {
-                        check_inline_fragment_type(
-                            &nested_selection_set,
-                            &inline_type,
-                            &found_fields,
-                            context,
-                            visited_fragments,
-                            checked_fragments,
-                            diagnostics,
-                            doc,
-                        );
                     }
                 }
             }
@@ -622,249 +626,6 @@ fn check_selection_set(
     }
 }
 
-/// Check required fields for a type-narrowing inline fragment (`... on ConcreteType { ... }`).
-///
-/// When an inline fragment narrows to a concrete type inside a union/interface
-/// field, we must verify that `ConcreteType`'s required fields are satisfied by the
-/// COMBINED view of: fields already selected at the parent level (`parent_found`)
-/// plus fields inside the inline fragment itself.
-///
-/// This mirrors graphql-eslint's behaviour where `vehicles { id ...on Car { mileage } }`
-/// is valid because `id` — already selected on the `Vehicle` interface — also satisfies
-/// the `Car.id` requirement.
-#[allow(clippy::too_many_arguments)]
-fn check_inline_fragment_type(
-    inline_selection_set: &cst::SelectionSet,
-    inline_type_name: &str,
-    parent_found_fields: &HashSet<String>,
-    context: &CheckContext,
-    visited_fragments: &mut HashSet<String>,
-    checked_fragments: &mut HashSet<String>,
-    diagnostics: &mut Vec<LintDiagnostic>,
-    doc: &graphql_syntax::DocumentRef<'_>,
-) {
-    let required_fields = if context.root_types.is_root_type(inline_type_name) {
-        return; // root types don't need cache keys
-    } else {
-        context
-            .types_with_required_fields
-            .get(inline_type_name)
-            .cloned()
-            .unwrap_or_default()
-    };
-
-    if required_fields.is_empty() {
-        return;
-    }
-
-    // Start with fields already satisfied at the parent selection-set level.
-    let mut found_fields: HashSet<String> = parent_found_fields
-        .iter()
-        .filter(|f| required_fields.contains(*f))
-        .cloned()
-        .collect();
-
-    let mut walked_fragments: Vec<String> = Vec::new();
-    let mut walked_fragments_seen: HashSet<String> = HashSet::new();
-
-    for selection in inline_selection_set.selections() {
-        match selection {
-            cst::Selection::Field(field) => {
-                if let Some(field_name) = field.name() {
-                    let field_name_str = field_name.text();
-                    let satisfied_name = if required_fields.contains(&field_name_str.to_string()) {
-                        Some(field_name_str.to_string())
-                    } else {
-                        field
-                            .alias()
-                            .and_then(|a| a.name())
-                            .map(|a| a.text().to_string())
-                            .filter(|alias| required_fields.contains(alias))
-                    };
-                    if let Some(name) = satisfied_name {
-                        found_fields.insert(name);
-                    }
-
-                    // Recurse into nested sub-selections
-                    if let Some(nested_selection_set) = field.selection_set() {
-                        if let Some(field_type) =
-                            get_field_type(inline_type_name, &field_name_str, context.schema_types)
-                        {
-                            let nested_display_name =
-                                field.alias().and_then(|a| a.name()).map_or_else(
-                                    || field_name_str.to_string(),
-                                    |n| n.text().to_string(),
-                                );
-                            check_selection_set(
-                                &nested_selection_set,
-                                &field_type,
-                                &nested_display_name,
-                                context,
-                                visited_fragments,
-                                checked_fragments,
-                                diagnostics,
-                                doc,
-                            );
-                        }
-                    }
-                }
-            }
-            cst::Selection::FragmentSpread(fragment_spread) => {
-                if let Some(fragment_name) = fragment_spread.fragment_name() {
-                    if let Some(name) = fragment_name.name() {
-                        let name_str = name.text().to_string();
-                        for required_field in &required_fields {
-                            let mut visited_clone = visited_fragments.clone();
-                            if fragment_contains_field(
-                                &name_str,
-                                inline_type_name,
-                                required_field,
-                                context,
-                                &mut visited_clone,
-                                &mut walked_fragments,
-                                &mut walked_fragments_seen,
-                            ) {
-                                found_fields.insert(required_field.clone());
-                            }
-                        }
-                    }
-                }
-            }
-            cst::Selection::InlineFragment(nested_inline) => {
-                if let Some(nested_ss) = nested_inline.selection_set() {
-                    let nested_type = nested_inline
-                        .type_condition()
-                        .and_then(|tc| tc.named_type())
-                        .and_then(|nt| nt.name())
-                        .map_or_else(|| inline_type_name.to_string(), |n| n.text().to_string());
-                    if nested_type == inline_type_name {
-                        // Same type: collect fields for the same required-field check
-                        for nested_sel in nested_ss.selections() {
-                            if let cst::Selection::Field(f) = nested_sel {
-                                if let Some(fn_) = f.name() {
-                                    let fn_str = fn_.text();
-                                    let satisfied = if required_fields.contains(&fn_str.to_string())
-                                    {
-                                        Some(fn_str.to_string())
-                                    } else {
-                                        f.alias()
-                                            .and_then(|a| a.name())
-                                            .map(|a| a.text().to_string())
-                                            .filter(|alias| required_fields.contains(alias))
-                                    };
-                                    if let Some(name) = satisfied {
-                                        found_fields.insert(name);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // Same OR/AND semantics as check_selection_set above.
-    let missing_fields: Vec<&String> = if context.require_all_fields {
-        required_fields
-            .iter()
-            .filter(|f| !found_fields.contains(*f))
-            .collect()
-    } else if found_fields.is_empty() {
-        required_fields.iter().collect()
-    } else {
-        Vec::new()
-    };
-
-    if missing_fields.is_empty() {
-        return;
-    }
-
-    let selection_set_start: usize = inline_selection_set.syntax().text_range().start().into();
-    let selection_set_source = inline_selection_set.syntax().to_string();
-
-    let (insert_pos, indent) = inline_selection_set.selections().next().map_or_else(
-        || (selection_set_start + 1, "  ".to_string()),
-        |first| {
-            let pos: usize = first.syntax().text_range().start().into();
-            let relative_pos = pos - selection_set_start;
-            let indent = extract_indentation(&selection_set_source, relative_pos);
-            (pos, indent)
-        },
-    );
-
-    let addition = if walked_fragments.is_empty() {
-        String::new()
-    } else {
-        let frag_plural = if walked_fragments.len() > 1 { "s" } else { "" };
-        let joined = english_join_words(
-            &walked_fragments
-                .iter()
-                .map(|n| format!("`{n}`"))
-                .collect::<Vec<_>>(),
-        );
-        format!(" or add to used fragment{frag_plural} {joined}")
-    };
-
-    if context.require_all_fields {
-        for missing_field in &missing_fields {
-            let fix_label = format!("Add `{missing_field}` selection");
-            let fix_text = format!("{missing_field}\n{indent}");
-            let fix = CodeFix::new(fix_label, vec![TextEdit::insert(insert_pos, fix_text)]);
-            let field_ref = format!("`{inline_type_name}.{missing_field}`");
-            diagnostics.push(
-                LintDiagnostic::error(
-                    doc.span(selection_set_start, selection_set_start),
-                    format!(
-                        "Field {field_ref} must be selected when it's available on a type.\nInclude it in your selection set{addition}."
-                    ),
-                    "requireSelections",
-                )
-                .with_message_id("require-selections")
-                .with_fix(fix),
-            );
-        }
-    } else {
-        let fix_label = if missing_fields.len() == 1 {
-            format!("Add `{}` selection", missing_fields[0])
-        } else {
-            let joined = missing_fields
-                .iter()
-                .map(|f| format!("`{f}`"))
-                .collect::<Vec<_>>()
-                .join(", ");
-            format!("Add {joined} selections")
-        };
-        let mut fix_text = String::new();
-        for f in &missing_fields {
-            fix_text.push_str(f);
-            fix_text.push('\n');
-            fix_text.push_str(&indent);
-        }
-        let fix = CodeFix::new(fix_label, vec![TextEdit::insert(insert_pos, fix_text)]);
-
-        let plural_suffix = if missing_fields.len() > 1 { "s" } else { "" };
-        let joined_field_refs = english_join_words(
-            &missing_fields
-                .iter()
-                .map(|f| format!("`{inline_type_name}.{f}`"))
-                .collect::<Vec<_>>(),
-        );
-
-        diagnostics.push(
-            LintDiagnostic::error(
-                doc.span(selection_set_start, selection_set_start),
-                format!(
-                    "Field{plural_suffix} {joined_field_refs} must be selected when it's available on a type.\nInclude it in your selection set{addition}."
-                ),
-                "requireSelections",
-            )
-            .with_message_id("require-selections")
-            .with_fix(fix),
-        );
-    }
-}
-
 /// Format a list of items using English-style disjunction (matching
 /// `Intl.ListFormat("en-US", { type: "disjunction" })` used by graphql-eslint):
 /// `a`, `a or b`, `a, b, or c`.
@@ -935,6 +696,8 @@ fn extract_indentation(source: &str, pos: usize) -> String {
 /// `checked_fragments` prevents revisiting the same fragment (cycle guard).
 fn check_fragment_body_violations(
     fragment_name: &str,
+    spread: &cst::FragmentSpread,
+    caller: &graphql_syntax::DocumentRef<'_>,
     context: &CheckContext,
     checked_fragments: &mut HashSet<String>,
     diagnostics: &mut Vec<LintDiagnostic>,
@@ -982,6 +745,7 @@ fn check_fragment_body_violations(
                 };
 
                 if let Some(selection_set) = frag.selection_set() {
+                    let first_diagnostic = diagnostics.len();
                     lint_fragment_sub_selections(
                         &selection_set,
                         &frag_type,
@@ -990,6 +754,14 @@ fn check_fragment_body_violations(
                         diagnostics,
                         &doc_ref,
                     );
+                    // The fragment can be in another file or template. Only the
+                    // fragment's own lint pass can safely offer edits there.
+                    let start = spread.syntax().text_range().start().into();
+                    for diagnostic in &mut diagnostics[first_diagnostic..] {
+                        diagnostic.span = caller.span(start, start);
+                        diagnostic.fix = None;
+                        diagnostic.suggestions.clear();
+                    }
                 }
             }
         }
@@ -1017,10 +789,7 @@ fn lint_fragment_sub_selections(
     diagnostics: &mut Vec<LintDiagnostic>,
     doc: &graphql_syntax::DocumentRef<'_>,
 ) {
-    let parent_type_is_union = context
-        .schema_types
-        .get(parent_type_name)
-        .is_some_and(|t| t.kind == graphql_hir::TypeDefKind::Union);
+    let parent_type_is_union = context.is_union(parent_type_name);
 
     for selection in selection_set.selections() {
         match selection {
@@ -1136,6 +905,8 @@ fn lint_fragment_sub_selections(
                         // Non-union: recurse into the fragment body for sub-selection violations.
                         check_fragment_body_violations(
                             &spread_name,
+                            &spread,
+                            doc,
                             context,
                             checked_fragments,
                             diagnostics,
@@ -1151,8 +922,9 @@ fn lint_fragment_sub_selections(
                         .and_then(|nt| nt.name())
                         .map_or_else(|| parent_type_name.to_string(), |n| n.text().to_string());
 
-                    if inline_type == parent_type_name {
-                        // Same-type bare inline fragment: recurse without a new type check.
+                    if inline_type == parent_type_name || !parent_type_is_union {
+                        // Inline fragments share their parent's selection. Still check
+                        // nested fields against the narrowed type.
                         lint_fragment_sub_selections(
                             &nested_ss,
                             inline_type.as_str(),
@@ -1162,8 +934,7 @@ fn lint_fragment_sub_selections(
                             doc,
                         );
                     } else {
-                        // Type-narrowing inline fragment: check required fields on the
-                        // concrete type via check_selection_set directly.
+                        // A union has no fields of its own to check.
                         let display_name = inline_type.clone();
                         let mut visited_frags: HashSet<String> = HashSet::new();
                         check_selection_set(
@@ -1969,8 +1740,7 @@ query GetNode {
 
         // The node field returns Node interface which has `id`.
         // The selection set on Node is missing `id`.
-        // The inline fragment on User is also missing `id`.
-        assert!(!diagnostics.is_empty());
+        assert_eq!(diagnostics.len(), 1);
         // Parent field is `node`; ensure at least one diagnostic surfaces
         // `node.id` (the alias/name form, not the type name).
         assert!(diagnostics.iter().any(|d| d.message.contains("`node.id`")));
