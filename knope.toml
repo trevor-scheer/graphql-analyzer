@@ -56,6 +56,10 @@ versioned_files = [
 ]
 changelog = "packages/core/CHANGELOG.md"
 
+[packages.graphql-analyzer-custom-rules]
+versioned_files = ["packages/custom-rules/package.json"]
+changelog = "packages/custom-rules/CHANGELOG.md"
+
 [packages.graphql-analyzer-eslint-plugin]
 versioned_files = ["packages/eslint-plugin/package.json"]
 changelog = "packages/eslint-plugin/CHANGELOG.md"
@@ -79,7 +83,7 @@ name = "prepare-release"
 type = "PrepareRelease"
 
 # Knope only bumps `version` fields. Re-pin intra-workspace npm deps to the
-# new core version so published packages list the exact version they were
+# new versions so published packages list the exact versions they were
 # tested against (and so `pnpm install --frozen-lockfile` on the release
 # branch can resolve via the workspace).
 [[workflows.steps]]

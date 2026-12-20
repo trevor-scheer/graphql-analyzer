@@ -448,20 +448,21 @@ jobs:
         working-directory: packages/core
         run: pnpm exec napi artifacts --output-dir ../../napi-artifacts
 
-      - name: Confirm publish layout
-        run: find packages/core packages/eslint-plugin packages/oxlint-plugin -type f \( -name "*.node" -o -name "index.js" -o -name "index.d.ts" -o -name "package.json" \) -not -path "*/node_modules/*" | sort
+      - name: Build @graphql-analyzer/custom-rules
+        run: pnpm --filter @graphql-analyzer/custom-rules run build
 
-      # eslint-plugin's TS imports the dispatcher's index.d.ts, so the dispatcher
-      # files (downloaded above) must be in place before tsc runs.
       - name: Build @graphql-analyzer/eslint-plugin
         run: pnpm --filter @graphql-analyzer/eslint-plugin run build
 
-      # Publish dependencies first. The dispatcher pins the platform stubs,
-      # and both plugins pin the dispatcher to an exact version.
-      - name: Publish native packages and lint plugins
+      - name: Confirm publish layout
+        run: find packages/core packages/custom-rules packages/eslint-plugin packages/oxlint-plugin -type f \( -name "*.node" -o -name "index.js" -o -name "index.d.ts" -o -name "package.json" \) -not -path "*/node_modules/*" | sort
+
+      # Publish dependencies first. Both plugins pin core and ESLint also
+      # pins the custom rule package.
+      - name: Publish native packages, custom rules and lint plugins
         run: |
           set -euo pipefail
-          for dir in packages/core/npm/*/ packages/core/ packages/eslint-plugin/ packages/oxlint-plugin/; do
+          for dir in packages/core/npm/*/ packages/core/ packages/custom-rules/ packages/eslint-plugin/ packages/oxlint-plugin/; do
             name=$(node -p "require('./${dir}package.json').name")
             version=$(node -p "require('./${dir}package.json').version")
             if npm view "${name}@${version}" version >/dev/null 2>&1; then
