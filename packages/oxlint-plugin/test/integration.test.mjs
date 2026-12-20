@@ -45,6 +45,7 @@ function lint(root, ...paths) {
   });
   assert.ifError(result.error);
   assert.ok([0, 1].includes(result.status), result.stderr + result.stdout);
+  assert.ok(result.stdout.trimStart().startsWith("{"), result.stderr + result.stdout);
   const { diagnostics, number_of_files } = JSON.parse(result.stdout);
   assert.ok(number_of_files > 0);
   return diagnostics.map(({ filename, code, message, labels, severity }) => {
@@ -156,4 +157,106 @@ test("fails with a configuration error when the schema cannot be loaded", (t) =>
   const result = spawnSync(process.execPath, [oxlint, "query.ts"], { cwd: root, encoding: "utf8" });
   assert.equal(result.status, 1);
   assert.match(result.stdout + result.stderr, /No local schema files loaded/);
+});
+
+const customPlugin = `
+import { defineGraphQLRule } from "@graphql-analyzer/oxlint-plugin/custom-rules";
+export default {
+  meta: { name: "local" },
+  rules: {
+    field: defineGraphQLRule({
+      meta: { schema: [{ type: "string" }], messages: { found: "{{name}} on {{type}} ({{count}})" } },
+      create(context) {
+        const { schema, siblingOperations } = context.sourceCode.parserServices;
+        return {
+          Field(node) {
+            if (node.name.value !== context.options[0]) return;
+            if (node.parent.type !== "SelectionSet") throw Error("missing parent");
+            if (node.typeInfo().parentType !== schema.getQueryType()) throw Error("wrong type");
+            context.report({
+              node: node.name, messageId: "found",
+              data: { name: node.rawNode().name.value, type: node.typeInfo().parentType.name,
+                count: siblingOperations.getFragment("Other").length },
+            });
+          },
+        };
+      },
+    }),
+    operation: defineGraphQLRule({
+      meta: { schema: [] },
+      create(context) {
+        return { "OperationDefinition:exit"(node) {
+          context.report({ node: node.name, message: "Check the operation" });
+        } };
+      },
+    }),
+  },
+};`;
+
+function customProject(t, files, rules) {
+  const root = project(t, { "rules.mjs": customPlugin, ...files }, rules);
+  const config = join(root, ".oxlintrc.json");
+  const settings = JSON.parse(readFileSync(config));
+  settings.jsPlugins.push("./rules.mjs");
+  writeFileSync(config, JSON.stringify(settings));
+  return root;
+}
+
+test("custom node visitors share schema, siblings and host positions with native rules", (t) => {
+  const root = customProject(
+    t,
+    {
+      ".graphqlrc.yml": `schema: schema.ts
+documents: src/**/*.ts
+extensions:
+  graphql-analyzer:
+    extractConfig:
+      modules: [{ name: graphql-modules, identifier: gql }]
+      globalGqlIdentifierName: false
+`,
+      "schema.ts":
+        'import { gql } from "graphql-modules"; export const schema = gql`type Query { hello: String }`;',
+      "src/sibling.ts": "export const f = /* GraphQL */ `fragment Other on Query { hello }`;",
+      "src/relay.ts":
+        'import {graphql} from "react-relay"; export const q = graphql`query Relay { hello }`;',
+      "src/query.ts":
+        "// 😀\r\nexport const a = /* GraphQL */ `query A { hello }`; export const b = /* GraphQL */ `query B {\r\n hello missing }`;",
+      "outside.ts": "export const q = /* GraphQL */ `query Outside { hello }`;",
+    },
+    {
+      "local/field": ["error", "hello"],
+      "local/operation": "warn",
+      "graphql-analyzer/validation": "error",
+    },
+  );
+  const diagnostics = lint(root, "src/query.ts", "src/relay.ts", "outside.ts");
+  assert.deepEqual(diagnostics.map(({ code, token }) => [code, token]).sort(), [
+    ["graphql-analyzer(validation)", "missing"],
+    ["local(field)", "hello"],
+    ["local(field)", "hello"],
+    ["local(operation)", "A"],
+    ["local(operation)", "B"],
+  ]);
+  for (const d of diagnostics.filter((d) => d.code === "local(field)")) {
+    assert.equal(d.message, "hello on Query (1)");
+  }
+});
+
+test("a syntax error doesn't hide custom reports from another block", (t) => {
+  const root = customProject(
+    t,
+    {
+      ".graphqlrc.yml": "schema: schema.graphql\ndocuments: '*.ts'\n",
+      "schema.graphql": "type Query { hello: String }",
+      "src.ts":
+        "export const q = gql`query Bad { ) }`; export const v = gql`query Valid { hello }`;",
+    },
+    { "graphql-analyzer/validation": "error", "local/operation": "error" },
+  );
+  const diagnostics = lint(root, "src.ts");
+  assert.deepEqual(diagnostics.map((d) => d.code).sort(), [
+    "graphql-analyzer(validation)",
+    "local(operation)",
+  ]);
+  assert.equal(diagnostics.find((d) => d.code === "local(operation)").token, "Valid");
 });
