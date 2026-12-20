@@ -56,17 +56,15 @@ type ParentNode<T> = T extends DocumentNode
     : T extends G.EnumValueDefinitionNode
       ? G.EnumTypeDefinitionNode | G.EnumTypeExtensionNode
       : T extends G.InputValueDefinitionNode
-        ?
-            | G.DirectiveDefinitionNode
-            | G.FieldDefinitionNode
-            | G.InputObjectTypeDefinitionNode
-            | G.InputObjectTypeExtensionNode
+        ? | G.DirectiveDefinitionNode
+          | G.FieldDefinitionNode
+          | G.InputObjectTypeDefinitionNode
+          | G.InputObjectTypeExtensionNode
         : T extends G.FieldDefinitionNode
-          ?
-              | G.InterfaceTypeDefinitionNode
-              | G.InterfaceTypeExtensionNode
-              | G.ObjectTypeDefinitionNode
-              | G.ObjectTypeExtensionNode
+          ? | G.InterfaceTypeDefinitionNode
+            | G.InterfaceTypeExtensionNode
+            | G.ObjectTypeDefinitionNode
+            | G.ObjectTypeExtensionNode
           : T extends SelectionSetNode
             ? G.ExecutableDefinitionNode | G.FieldNode | G.InlineFragmentNode
             : T extends G.SelectionNode
