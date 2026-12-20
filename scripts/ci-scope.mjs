@@ -9,6 +9,8 @@ export function requiresDocsCi(paths) {
   return paths.length === 0 || paths.some((path) => path.startsWith("docs/"));
 }
 
+const lintPlugins = ["packages/eslint-plugin/", "packages/oxlint-plugin/"];
+
 export function requiresPackagePreview(paths) {
   const inputs = new Set([
     ".github/workflows/pkg-pr-new.yml",
@@ -28,7 +30,7 @@ export function requiresPackagePreview(paths) {
     paths.some(
       (path) =>
         inputs.has(path) ||
-        [".cargo/", "crates/", "packages/core/", "packages/eslint-plugin/"].some((prefix) =>
+        [".cargo/", "crates/", "packages/core/", ...lintPlugins].some((prefix) =>
           path.startsWith(prefix),
         ),
     )
@@ -43,7 +45,7 @@ export function requiresRustCi(paths) {
     "pnpm-workspace.yaml",
     "tsconfig.json",
   ]);
-  const prefixes = ["docs/", "editors/vscode/", "packages/eslint-plugin/", "packages/web-ide/"];
+  const prefixes = ["docs/", "editors/vscode/", ...lintPlugins, "packages/web-ide/"];
   const extensions = new Set([
     ".astro",
     ".cjs",
