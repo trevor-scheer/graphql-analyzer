@@ -255,8 +255,8 @@ jobs:
         working-directory: editors/vscode
         run: pnpm run compile
 
-  eslint-plugin:
-    name: ESLint Plugin
+  lint-plugins:
+    name: ESLint and Oxlint Plugins
     needs: scope
     if: needs.scope.outputs.full == 'true'
     runs-on: ubuntu-latest
@@ -269,7 +269,7 @@ jobs:
       - name: Rust cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          shared-key: "ci-eslint-plugin"
+          shared-key: "ci-lint-plugins"
 
       - name: Setup mise + pnpm
         uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db # v3
@@ -285,8 +285,11 @@ jobs:
       - name: Build @graphql-analyzer/eslint-plugin
         run: pnpm --filter @graphql-analyzer/eslint-plugin run build
 
-      - name: Run plugin tests
+      - name: Run ESLint plugin tests
         run: pnpm --filter @graphql-analyzer/eslint-plugin run test:unit
+
+      - name: Run Oxlint plugin tests
+        run: pnpm --filter @graphql-analyzer/oxlint-plugin run test:unit
 
   format:
     name: Format
@@ -405,7 +408,7 @@ jobs:
         coverage,
         dogfood,
         vscode-extension,
-        eslint-plugin,
+        lint-plugins,
         format,
         release-prep,
         web,

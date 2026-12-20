@@ -88,6 +88,7 @@ export default defineConfig({
             { label: "Overview", slug: "linting/overview" },
             { label: "Configuration", slug: "linting/configuration" },
             { label: "ESLint Plugin", slug: "linting/eslint-plugin" },
+            { label: "Oxlint Plugin", slug: "linting/oxlint-plugin" },
             {
               label: "Migrating from graphql-eslint",
               slug: "linting/migrating-from-graphql-eslint",
