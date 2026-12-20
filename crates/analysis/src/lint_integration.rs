@@ -616,13 +616,8 @@ fn filter_suppressed_diagnostics(
 /// filtering out diagnostics suppressed by either `# graphql-analyzer-ignore`
 /// or `# eslint-disable*` directives.
 ///
-/// Each `LintDiagnostic` carries a `SourceSpan` which bundles byte offsets with block context
-/// (for embedded GraphQL in TS/JS). When block context is present:
-/// - `span.start/end` are relative to `span.source`, not the full file
-/// - We build a `LineIndex` from `span.source` to convert byte offsets to line/column
-/// - We add `span.line_offset` to get the correct position in the original file
-///
-/// For pure GraphQL files (no block context), we use the full file's `LineIndex`.
+/// Suppression directives are block-relative. Diagnostics, fixes and suggestions
+/// use the host file's line index so the first line includes the template prefix.
 fn convert_lint_diagnostics(
     db: &dyn GraphQLAnalysisDatabase,
     content: FileContent,
@@ -632,93 +627,24 @@ fn convert_lint_diagnostics(
 ) -> Vec<Diagnostic> {
     use graphql_linter::DiagnosticSeverity as LintSev;
 
-    let file_text = content.text(db);
-    let file_line_index = graphql_syntax::line_index(db, content);
-    let file_ignores = graphql_linter::ignore::parse_ignore_directives(&file_text);
-    let file_suppressions = graphql_linter::eslint_disable::Suppressions::from_source(&file_text);
-
-    lint_diags
+    let file_index = graphql_syntax::line_index(db, content);
+    filter_suppressed_diagnostics(db, content, lint_diags)
         .into_iter()
-        .filter_map(|ld| {
-            let (line_offset, start_line, start_col, end_line, end_col, suppressed) =
-                if let Some(ref block_source) = ld.span.source {
-                    let block_line_index = graphql_syntax::LineIndex::new(block_source);
-                    let (sl, sc) = block_line_index.line_col(ld.span.start);
-                    let (el, ec) = block_line_index.line_col(ld.span.end);
-                    tracing::trace!(
-                        line_offset = ld.span.line_offset,
-                        offset_start = ld.span.start,
-                        offset_end = ld.span.end,
-                        start_line_in_block = sl,
-                        start_col_in_block = sc,
-                        final_line = sl + ld.span.line_offset as usize,
-                        message = %ld.message,
-                        "Converting block diagnostic"
-                    );
-                    // For embedded blocks, check both ignore and eslint-disable
-                    // directives against the block source (not the outer file).
-                    let block_ignores =
-                        graphql_linter::ignore::parse_ignore_directives(block_source);
-                    let block_suppressions =
-                        graphql_linter::eslint_disable::Suppressions::from_source(block_source);
-                    let suppressed =
-                        graphql_linter::ignore::is_suppressed(&block_ignores, sl, rule_name)
-                            || block_suppressions.is_suppressed(rule_name, sl as u32 + 1);
-                    (ld.span.line_offset, sl, sc, el, ec, suppressed)
-                } else {
-                    let (sl, sc) = file_line_index.line_col(ld.span.start);
-                    let (el, ec) = file_line_index.line_col(ld.span.end);
-                    let suppressed =
-                        graphql_linter::ignore::is_suppressed(&file_ignores, sl, rule_name)
-                            || file_suppressions.is_suppressed(rule_name, sl as u32 + 1);
-                    (0u32, sl, sc, el, ec, suppressed)
-                };
-
-            if suppressed {
-                tracing::debug!(
-                    rule = rule_name,
-                    line = start_line,
-                    "Lint diagnostic suppressed by ignore or eslint-disable comment"
-                );
-                return None;
-            }
-
+        .map(|ld| {
+            let range = |start, end| {
+                DiagnosticRange::from_block_offsets(&file_index, ld.span.byte_offset, start, end)
+            };
             let severity = match ld.severity {
                 LintSev::Error => Severity::Error,
                 LintSev::Warning => configured_severity,
                 LintSev::Info => Severity::Info,
             };
 
-            // Convert the linter's byte-offset fix (if any) into the
-            // line/column form `Diagnostic` carries. Embedded blocks share
-            // the same line index used for the diagnostic range, so fix
-            // positions land in the same coordinate space (block-relative
-            // when there's a `block_source`, file-relative otherwise).
             let convert_fix = |f: &graphql_linter::CodeFix| -> crate::CodeFix {
                 let mut edits = Vec::with_capacity(f.edits.len());
                 for edit in &f.edits {
-                    let (es_line, es_col, ee_line, ee_col) =
-                        if let Some(ref block_source) = ld.span.source {
-                            let block_line_index = graphql_syntax::LineIndex::new(block_source);
-                            let (sl, sc) = block_line_index.line_col(edit.offset_range.start);
-                            let (el, ec) = block_line_index.line_col(edit.offset_range.end);
-                            (sl, sc, el, ec)
-                        } else {
-                            let (sl, sc) = file_line_index.line_col(edit.offset_range.start);
-                            let (el, ec) = file_line_index.line_col(edit.offset_range.end);
-                            (sl, sc, el, ec)
-                        };
                     edits.push(crate::TextEdit {
-                        range: DiagnosticRange {
-                            start: Position {
-                                line: es_line as u32 + ld.span.line_offset,
-                                character: es_col as u32,
-                            },
-                            end: Position {
-                                line: ee_line as u32 + ld.span.line_offset,
-                                character: ee_col as u32,
-                            },
-                        },
+                        range: range(edit.offset_range.start, edit.offset_range.end),
                         new_text: edit.new_text.clone(),
                     });
                 }
@@ -737,19 +663,10 @@ fn convert_lint_diagnostics(
                 })
                 .collect();
 
-            Some(Diagnostic {
+            Diagnostic {
                 severity,
                 message: ld.message.into(),
-                range: DiagnosticRange {
-                    start: Position {
-                        line: start_line as u32 + line_offset,
-                        character: start_col as u32,
-                    },
-                    end: Position {
-                        line: end_line as u32 + line_offset,
-                        character: end_col as u32,
-                    },
-                },
+                range: range(ld.span.start, ld.span.end),
                 source: "graphql-linter".into(),
                 code: Some(rule_name.to_string().into()),
                 message_id: ld.message_id.map(Into::into),
@@ -769,7 +686,7 @@ fn convert_lint_diagnostics(
                         }
                     })
                     .collect(),
-            })
+            }
         })
         .collect()
 }
