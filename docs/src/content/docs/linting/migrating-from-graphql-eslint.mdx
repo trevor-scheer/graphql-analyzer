@@ -9,10 +9,16 @@ Plugin name, rule names, message text, source positions, and `messageId`
 values all match the upstream plugin where the rule is shared. CI enforces
 this with a parity test that fails on any unexplained drift.
 
-If you're removing ESLint, [install the CLI](/graphql-analyzer/getting-started/installation/#cli)
-and [configure GraphQL lint rules](/graphql-analyzer/linting/configuration/) in
-`.graphqlrc.yml`. Run [`graphql check`](/graphql-analyzer/cli/check/) alongside
-Oxlint to validate and lint GraphQL. The CLI runs independently of Oxlint.
+## Moving to Oxlint
+
+For operations and schema definitions embedded in JavaScript or TypeScript,
+use the [Oxlint plugin](/graphql-analyzer/linting/oxlint-plugin/).
+Enable `graphql-analyzer/validation` for syntax and schema checks, then
+choose the lint rules you want.
+
+For standalone `.graphql` and `.gql` files, [install the CLI](/graphql-analyzer/getting-started/installation/#cli)
+and run [`graphql check`](/graphql-analyzer/cli/check/) alongside Oxlint.
+The CLI checks all files in your GraphQL project, including embedded documents.
 
 ## Migrating within ESLint
 
