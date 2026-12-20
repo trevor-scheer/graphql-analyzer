@@ -38,6 +38,15 @@ in the working directory or its parents and loads the project at startup.
 Enable individual lint rules in Oxlint with kebab-case names. The
 `validation` rule reports GraphQL syntax and schema validation errors.
 
+## Custom rules
+
+Install `@graphql-analyzer/custom-rules` and `graphql@^16.5.0` to use
+`defineGraphQLRule` from `@graphql-analyzer/oxlint-plugin/custom-rules`.
+[Register a local plugin](https://trevor-scheer.github.io/graphql-analyzer/linting/oxlint-plugin/#run-custom-graphql-rules)
+to visit GraphQL nodes, inspect schema types and report on embedded fields.
+The adapter supports node kinds and `:exit` listeners. ESLint selectors,
+token APIs and edits are outside its scope.
+
 ## Scope
 
 Use static tagged templates such as `` gql`query Greeting { hello }` ``
