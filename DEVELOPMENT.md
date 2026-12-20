@@ -215,13 +215,14 @@ The tests run against the same Vite dev server as `xtask web --dev`.
 
 ## Benchmarking
 
-### ESLint plugins
+### ESLint and Oxlint plugins
 
 Run these commands from the repository root with Node, pnpm and Rust installed.
 
 ```bash
 pnpm install --frozen-lockfile
 pnpm bench:eslint
+pnpm bench:eslint --embedded
 
 # Quick check or custom comparison
 pnpm bench:eslint --sizes 10,100 --operations 5 --runs 1
@@ -242,7 +243,7 @@ record. The runner measures two workloads separately.
 Both plugins use the same ESLint 9 build (upstream still uses APIs removed
 in ESLint 10), files and GraphQL config. Each sample runs in a fresh Node
 process with `NODE_ENV=production` and ESLint's result cache off. The runner
-discards one pair per workload and size to warm the filesystem, alternates
+discards one round per workload and size to warm the filesystem, rotates
 which plugin runs first, then reports medians of five runs per plugin.
 It rejects differing preset settings, missing files or anything except the
 expected single diagnostic per file (`require-deprecation-reason` on the
@@ -255,12 +256,24 @@ schema and `no-deprecated` on each query).
 | `cpuMs`   | Process user and system CPU time over the `wallMs` interval, including native threads |
 | `peakMiB` | Peak resident memory of the whole process, including Node and native allocations      |
 
+Oxlint skips standalone GraphQL files. Use `--embedded` to compare all three
+plugins on the same queries embedded in JavaScript `gql` templates. Both
+ESLint plugins use their own processors and the same recommended rules. Oxlint
+uses the corresponding lint rules with the same options and its single
+`validation` rule for spec checks. Each CLI must report exactly one
+`no-deprecated` error per file.
+
+In this mode `wallMs` covers the entire CLI invocation, including Node
+startup and JSON formatting. CPU and peak RSS cover the CLI process.
+Compare within each mode since the CLI timings include more work than the
+ESLint API timings. Only the API mode reports `lintMs`.
+
 Use `--json` for raw samples, medians, the Git revision and environment
 details. Compare on the same idle machine. These synthetic projects measure
 a fresh lint run with the recommended presets. The analyzer handles
 some spec rules internally, so matching settings and diagnostics do not
 imply identical internal checks. Results don't measure incremental editor
-updates or embedded GraphQL.
+updates or the cost of reporting hundreds of diagnostics in a single file.
 
 ### Rust
 

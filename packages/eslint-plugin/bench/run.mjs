@@ -13,6 +13,7 @@ const { values } = parseArgs({
     sizes: { type: "string", default: "10,100,1000" },
     operations: { type: "string", default: "20" },
     runs: { type: "string", default: "5" },
+    embedded: { type: "boolean" },
     json: { type: "boolean" },
   },
 });
@@ -41,22 +42,37 @@ const environment = {
 };
 const worker = fileURLToPath(new URL("sample.mjs", import.meta.url));
 const scopes = ["@graphql-analyzer", "@graphql-eslint"];
+const embedded = values.embedded ? await import("./embedded.mjs") : null;
+if (embedded) {
+  scopes.push("oxlint");
+  environment.oxlint = require("oxlint/package.json").version;
+  environment.oxlintPlugin = require("../../oxlint-plugin/package.json").version;
+}
+
+function runStandalone(cwd, scope, workload) {
+  const output = execFileSync(process.execPath, [worker, scope, workload, String(operations)], {
+    cwd,
+    env: { ...process.env, NODE_ENV: "production" },
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  return JSON.parse(output);
+}
 
 function benchmark(cwd, workload) {
   const samples = Object.fromEntries(scopes.map((scope) => [scope, []]));
   let expectedRules;
-  // Discard a pair to prime the filesystem cache. Alternate which plugin runs first.
+  // Discard the first round to warm the filesystem cache. Rotate the starting plugin.
   for (let round = 0; round <= runs; round++) {
-    for (const scope of round % 2 ? scopes : [...scopes].reverse()) {
-      const output = execFileSync(process.execPath, [worker, scope, workload, String(operations)], {
-        cwd,
-        env: { ...process.env, NODE_ENV: "production" },
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "inherit"],
-      });
-      const { rules, sample } = JSON.parse(output);
-      expectedRules ??= rules;
-      assert.deepEqual(rules, expectedRules, `Mismatched ${workload} presets`);
+    const offset = round % scopes.length;
+    for (const scope of [...scopes.slice(offset), ...scopes.slice(0, offset)]) {
+      const { rules, sample } = embedded
+        ? { sample: embedded.runEmbedded(cwd, scope, operations) }
+        : runStandalone(cwd, scope, workload);
+      if (rules) {
+        expectedRules ??= rules;
+        assert.deepEqual(rules, expectedRules, `Mismatched ${workload} presets`);
+      }
       if (round > 0) samples[scope].push(sample);
     }
   }
@@ -78,9 +94,10 @@ for (const size of sizes) {
   const cwd = mkdtempSync(join(tmpdir(), "graphql-eslint-bench-"));
   try {
     const schemaBytes = writeSchema(cwd, size);
-    const rows = [];
-    for (const workload of ["schema", "operations"]) {
-      if (workload === "operations") writeOperations(cwd, size, operations);
+    const rows = {};
+    for (const workload of embedded ? ["embedded"] : ["schema", "operations"]) {
+      if (workload !== "schema") writeOperations(cwd, size, operations, values.embedded);
+      if (embedded) embedded.configureOxlint(cwd);
       const samples = benchmark(cwd, workload);
       for (const [scope, series] of Object.entries(samples)) {
         const metrics = Object.keys(series[0]);
@@ -88,11 +105,10 @@ for (const size of sizes) {
           metrics.map((key) => [key, median(series.map((sample) => sample[key]))]),
         );
         results.push({ size, schemaBytes, workload, scope, medians, samples: series });
-        rows.push({
-          workload,
-          scope,
-          ...Object.fromEntries(metrics.map((key) => [key, Number(medians[key].toFixed(1))])),
-        });
+        for (const metric of metrics) {
+          const row = (rows[`${workload} ${metric}`] ??= {});
+          row[scope] = Number(medians[metric].toFixed(1));
+        }
       }
     }
     if (!values.json) {

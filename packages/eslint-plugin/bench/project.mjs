@@ -33,17 +33,16 @@ ${types.join("\n\n")}
   return Buffer.byteLength(schema);
 }
 
-export function writeOperations(directory, size, count) {
+export function writeOperations(directory, size, count, embedded) {
+  const ext = embedded ? "js" : "graphql";
   writeFileSync(
     join(directory, ".graphqlrc.yaml"),
-    "schema: schema.graphql\ndocuments: 'operations/*.graphql'\n",
+    `schema: schema.graphql\ndocuments: 'operations/*.${ext}'\n`,
   );
   mkdirSync(join(directory, "operations"));
   for (let i = 0; i < count; i++) {
     const record = Math.floor((i * size) / count);
-    writeFileSync(
-      join(directory, "operations", `lookup${i}.graphql`),
-      `query Lookup${i}($id: ID!) {
+    const query = `query Lookup${i}($id: ID!) {
   record${record}(id: $id) {
     id
     name
@@ -51,7 +50,8 @@ export function writeOperations(directory, size, count) {
     related(limit: 5) { id name tags }
   }
 }
-`,
-    );
+`;
+    const source = embedded ? "export const query = gql`\n" + query + "`;\n" : query;
+    writeFileSync(join(directory, "operations", `lookup${i}.${ext}`), source);
   }
 }
