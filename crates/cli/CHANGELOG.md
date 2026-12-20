@@ -2,6 +2,13 @@
 
 All notable changes to the GraphQL CLI will be documented in this file.
 
+## 0.2.7 (2026-12-20)
+
+### Fixes
+
+- Extract static JavaScript and TypeScript literals marked with `/* GraphQL */`, including standalone templates. The default marker now ignores case. ([#1153](https://github.com/trevor-scheer/graphql-analyzer/pull/1153))
+- Point inline GraphQL diagnostics, fixes and suggestions at the correct host columns and avoid duplicate validation errors for fragments in sibling templates. ([#1154](https://github.com/trevor-scheer/graphql-analyzer/pull/1154))
+
 ## 0.2.6 (2026-05-04)
 
 ### Features
