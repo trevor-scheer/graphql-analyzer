@@ -215,6 +215,55 @@ The tests run against the same Vite dev server as `xtask web --dev`.
 
 ## Benchmarking
 
+### ESLint plugins
+
+Run these commands from the repository root with Node, pnpm and Rust installed.
+
+```bash
+pnpm install --frozen-lockfile
+pnpm bench:eslint
+
+# Quick check or custom comparison
+pnpm bench:eslint --sizes 10,100 --operations 5 --runs 1
+pnpm --silent bench:eslint --sizes 50,500,5000 --runs 7 --json > results.json
+```
+
+The command builds the local native addon in release mode and the TypeScript
+plugin before measuring. The [runner](packages/eslint-plugin/bench/run.mjs)
+generates temporary projects with **10, 100 and 1,000** record types plus
+`Query` by default. Each type has six fields including a link to another
+record. The runner measures two workloads separately.
+
+- **Schema** lints a single SDL file with `flat/schema-recommended`.
+- **Operations** lints 20 query files against that schema with
+  `flat/operations-recommended`. The file count and query shape stay fixed
+  across sizes. Each query selects a deprecated field and a nested record.
+
+Both plugins use the same ESLint 9 build (upstream still uses APIs removed
+in ESLint 10), files and GraphQL config. Each sample runs in a fresh Node
+process with `NODE_ENV=production` and ESLint's result cache off. The runner
+discards one pair per workload and size to warm the filesystem, alternates
+which plugin runs first, then reports medians of five runs per plugin.
+It rejects differing preset settings, missing files or anything except the
+expected single diagnostic per file (`require-deprecation-reason` on the
+schema and `no-deprecated` on each query).
+
+| Metric    | What it measures                                                                      |
+| --------- | ------------------------------------------------------------------------------------- |
+| `wallMs`  | Elapsed time from importing ESLint and the plugin through completion of `lintFiles`   |
+| `lintMs`  | Time spent in `lintFiles` alone, including project loading                            |
+| `cpuMs`   | Process user and system CPU time over the `wallMs` interval, including native threads |
+| `peakMiB` | Peak resident memory of the whole process, including Node and native allocations      |
+
+Use `--json` for raw samples, medians, the Git revision and environment
+details. Compare on the same idle machine. These synthetic projects measure
+a fresh lint run with the recommended presets. The analyzer handles
+some spec rules internally, so matching settings and diagnostics do not
+imply identical internal checks. Results don't measure incremental editor
+updates or embedded GraphQL.
+
+### Rust
+
 ```bash
 # Run all benchmarks
 cargo bench

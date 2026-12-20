@@ -4,6 +4,7 @@
   "private": true,
   "description": "Development tools for graphql-lsp",
   "scripts": {
+    "bench:eslint": "pnpm --silent --filter @graphql-analyzer/eslint-plugin... run build && node packages/eslint-plugin/bench/run.mjs",
     "build": "pnpm -r --if-present run build",
     "build:debug": "pnpm -r --if-present run build:debug",
     "compile": "pnpm -r --if-present run compile",
