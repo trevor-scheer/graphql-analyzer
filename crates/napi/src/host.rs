@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -13,34 +13,45 @@ use graphql_ide::{AnalysisHost, DocumentKind, FilePath, Language};
 struct ProjectState {
     config: graphql_config::ProjectConfig,
     host: AnalysisHost,
-    /// Canonicalized paths of files loaded during init. On subsequent
-    /// `lint_file` calls for these paths we skip re-adding the file,
-    /// preserving the document kind (Schema vs Executable) set at init.
-    known_files: HashSet<PathBuf>,
+    /// Keep the original document kind when a host supplies updated JS/TS text.
+    known_files: HashMap<PathBuf, DocumentKind>,
 }
 
+#[derive(Default, PartialEq, Eq)]
+pub enum FileScope {
+    /// ESLint processors can submit virtual documents outside the configured globs.
+    #[default]
+    AllowVirtual,
+    /// Oxlint visits ordinary JS/TS files too. Only check loaded GraphQL sources.
+    Configured,
+}
+
+#[derive(Default)]
 pub struct NapiAnalysisHost {
+    scope: FileScope,
     /// Per-project analysis state. Empty until `init_from_config` runs.
     projects: Vec<ProjectState>,
     /// Workspace root resolved from the config file's parent directory.
     /// Used to make file paths relative for `ProjectConfig::matches_file`.
     workspace_root: PathBuf,
-    initialized: bool,
 }
 
 static HOST: OnceLock<Mutex<NapiAnalysisHost>> = OnceLock::new();
 
 pub fn get_host() -> &'static Mutex<NapiAnalysisHost> {
-    HOST.get_or_init(|| {
-        Mutex::new(NapiAnalysisHost {
-            projects: Vec::new(),
-            workspace_root: PathBuf::new(),
-            initialized: false,
-        })
-    })
+    HOST.get_or_init(|| Mutex::new(NapiAnalysisHost::default()))
 }
 
 impl NapiAnalysisHost {
+    pub fn configured(config_path: &Path) -> anyhow::Result<Self> {
+        let mut host = Self {
+            scope: FileScope::Configured,
+            ..Self::default()
+        };
+        host.init_from_config(config_path)?;
+        Ok(host)
+    }
+
     pub fn init_from_config(&mut self, config_path: &Path) -> anyhow::Result<()> {
         // Reset host state so a second init for a *different* config doesn't
         // leave the prior project's schema/documents resident. The JS adapter
@@ -48,11 +59,10 @@ impl NapiAnalysisHost {
         // multiple configs (and parity tests that spin up many throwaway
         // projects in a single process) need each init to start fresh.
         self.projects.clear();
-        self.initialized = false;
 
         let config = graphql_config::load_config(config_path)?;
         let base_dir = config_path.parent().unwrap_or_else(|| Path::new("."));
-        self.workspace_root = base_dir.to_path_buf();
+        self.workspace_root = canonicalize_or(base_dir);
 
         for (name, project) in config.projects() {
             let mut host = AnalysisHost::new();
@@ -78,10 +88,20 @@ impl NapiAnalysisHost {
             let extract_config = graphql_extract::resolve_for_documents(extract_value.as_ref());
             host.set_extract_config(extract_config);
 
-            let mut known_files = HashSet::new();
+            let mut known_files = HashMap::new();
             let schema_result = host.load_schemas_from_config(project, base_dir)?;
+            if self.scope == FileScope::Configured {
+                anyhow::ensure!(
+                    schema_result.pending_introspections.is_empty(),
+                    "Project '{name}' requires remote introspection. Use a local schema."
+                );
+                anyhow::ensure!(
+                    !schema_result.has_no_user_schema(),
+                    "No local schema files loaded for project '{name}'"
+                );
+            }
             for path in &schema_result.loaded_paths {
-                known_files.insert(canonicalize_or(path));
+                known_files.insert(canonicalize_or(path), DocumentKind::Schema);
             }
 
             let extract_config = host.get_extract_config();
@@ -89,11 +109,10 @@ impl NapiAnalysisHost {
                 host.load_documents_from_config(project, base_dir, &extract_config);
             for file in &loaded {
                 if let Some(path) = file_path_to_pathbuf(&file.path) {
-                    known_files.insert(canonicalize_or(&path));
+                    known_files.insert(canonicalize_or(&path), file.document_kind);
                 }
             }
 
-            let _ = name; // currently only surfaced in error messages above
             self.projects.push(ProjectState {
                 config: project.clone(),
                 host,
@@ -105,7 +124,6 @@ impl NapiAnalysisHost {
             return Err(anyhow::anyhow!("No projects found in config"));
         }
 
-        self.initialized = true;
         Ok(())
     }
 
@@ -126,9 +144,9 @@ impl NapiAnalysisHost {
         &mut self,
         path: &str,
         source: &str,
-        overrides: Option<std::collections::HashMap<String, graphql_linter::LintRuleConfig>>,
+        overrides: Option<HashMap<String, graphql_linter::LintRuleConfig>>,
     ) -> Vec<graphql_ide::Diagnostic> {
-        let file_path = FilePath::from_path(Path::new(path));
+        let file_path = FilePath::new(graphql_ide::path_to_file_uri(Path::new(path)));
         let canonical = canonicalize_or(Path::new(path));
 
         let Some(project_idx) = self.project_for_file(&canonical) else {
@@ -139,15 +157,19 @@ impl NapiAnalysisHost {
         };
         let project = &mut self.projects[project_idx];
 
-        if !project.known_files.contains(&canonical) {
-            let (language, document_kind) = language_and_kind_from_path(path);
-            project
-                .host
-                .add_file(&file_path, source, language, document_kind);
+        let kind = project.known_files.get(&canonical).copied();
+        if self.scope == FileScope::Configured && kind.is_none() {
+            return Vec::new();
         }
-        // Known files were loaded during init; ESLint passes the on-disk
-        // content, which matches. Live-editor updates would need a separate
-        // path here.
+        if self.scope == FileScope::Configured || kind.is_none() {
+            let language = Language::from_path(Path::new(path)).unwrap_or(Language::GraphQL);
+            project.host.add_file(
+                &file_path,
+                source,
+                language,
+                kind.unwrap_or(DocumentKind::Executable),
+            );
+        }
 
         // Apply per-call rule overrides on top of the persistent config for
         // the duration of this lint call, then restore. ESLint passes per-
@@ -176,23 +198,16 @@ impl NapiAnalysisHost {
         diagnostics
     }
 
-    /// Resolve a file path to the project that owns it, mirroring
-    /// graphql-config's `getProjectForFile` semantics:
-    ///
-    /// 1. First project whose `matches_file` returns true wins.
-    /// 2. If no project matches and exactly one project has no
-    ///    include/exclude/schema/document constraints, that catch-all
-    ///    project wins.
-    /// 3. Otherwise, return `None` and let the caller produce an empty
-    ///    result.
-    ///
-    /// The single-project case ends up at branch 1 or 2 trivially, so this
-    /// stays a no-op fast path for non-monorepo users.
+    /// Only virtual documents may fall back to the sole project when no
+    /// configured globs match.
     fn project_for_file(&self, canonical: &Path) -> Option<usize> {
         for (idx, p) in self.projects.iter().enumerate() {
             if p.config.matches_file(canonical, &self.workspace_root) {
                 return Some(idx);
             }
+        }
+        if self.scope == FileScope::Configured {
+            return None;
         }
         let unconstrained: Vec<usize> = self
             .projects
@@ -210,19 +225,7 @@ impl NapiAnalysisHost {
         if self.projects.len() == 1 {
             return Some(0);
         }
-        let _ = canonical; // suppress unused-var when no project claims the file
         None
-    }
-}
-
-fn language_and_kind_from_path(path: &str) -> (Language, DocumentKind) {
-    match Path::new(path).extension().and_then(|e| e.to_str()) {
-        Some("ts" | "tsx") => (Language::TypeScript, DocumentKind::Executable),
-        Some("js" | "jsx" | "mjs" | "cjs") => (Language::JavaScript, DocumentKind::Executable),
-        Some("vue") => (Language::Vue, DocumentKind::Executable),
-        Some("svelte") => (Language::Svelte, DocumentKind::Executable),
-        Some("astro") => (Language::Astro, DocumentKind::Executable),
-        _ => (Language::GraphQL, DocumentKind::Executable),
     }
 }
 
