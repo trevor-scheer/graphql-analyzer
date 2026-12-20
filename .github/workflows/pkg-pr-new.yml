@@ -147,3 +147,4 @@ jobs:
           './packages/core/npm/*'
           './packages/core'
           './packages/eslint-plugin'
+          './packages/oxlint-plugin'
