@@ -10,7 +10,7 @@ GraphQL Analyzer and runs without ESLint.
 ## Install
 
 Use the npm distribution of Oxlint with [JS plugin support](https://oxc.rs/docs/guide/usage/linter/js-plugins).
-The plugin has been tested with Oxlint 1.96 and 1.98 on Node.js 24.
+The plugin has been tested with Oxlint 1.96 and 1.98 on Node.js 24 and with Oxlint 1.98 on Node.js 26.
 
 ```sh
 npm install --save-dev oxlint @graphql-analyzer/oxlint-plugin
@@ -89,6 +89,61 @@ extensions:
           identifier: gql
       globalGqlIdentifierName: false
 ```
+
+### Translate schema and operation rules
+
+Copy the options from your effective GraphQL ESLint configuration into Oxlint
+overrides. Use `graphql-analyzer/unique-names` for both operation and fragment
+uniqueness. Keep `validation` enabled for syntax errors and checks such as
+unknown fields. Enabling `known-directives` separately gives it its own severity
+and lets you ignore named client directives without lowering the severity of
+other validation errors.
+
+```json
+{
+  "jsPlugins": ["@graphql-analyzer/oxlint-plugin"],
+  "overrides": [
+    {
+      "files": ["server/**/*.graphql.ts"],
+      "rules": {
+        "graphql-analyzer/validation": "error",
+        "graphql-analyzer/description-style": ["error", { "style": "inline" }],
+        "graphql-analyzer/require-description": [
+          "error",
+          { "types": true, "DirectiveDefinition": true, "rootField": true }
+        ]
+      }
+    },
+    {
+      "files": ["client/**/*.{js,jsx,ts,tsx}"],
+      "rules": {
+        "graphql-analyzer/validation": "error",
+        "graphql-analyzer/known-directives": [
+          "warn",
+          { "ignoreClientDirectives": ["@defer", "@stream"] }
+        ],
+        "graphql-analyzer/unique-names": "error",
+        "graphql-analyzer/require-selections": "error"
+      }
+    }
+  ]
+}
+```
+
+The analyzer checks root fields in extensions too. If this reveals missing
+descriptions, document those fields or omit `rootField` while migrating.
+The other description checks in the example stay enabled.
+
+Existing GraphQL comments such as
+`# eslint-disable-next-line @graphql-eslint/strict-id-in-types -- external type`
+still suppress the named lint rule, including after an inline description.
+Their scope ends at the template boundary. These directives apply to lint
+rules. They do not suppress schema validation errors.
+
+Before removing ESLint, check both valid and deliberately invalid documents.
+For example, add an unknown field to an operation and a block description
+to a field inside `extend type Query`. Each diagnostic should point to the
+offending token in the host file.
 
 ## Path to full support
 

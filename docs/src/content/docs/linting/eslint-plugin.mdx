@@ -183,12 +183,12 @@ Available presets:
 
 ## Migrating from `@graphql-eslint/eslint-plugin`
 
-The migration is a find-and-replace:
+Update the dependencies and flat config.
 
 1. `@graphql-eslint/eslint-plugin` → `@graphql-analyzer/eslint-plugin`
 2. `@graphql-eslint` → `@graphql-analyzer` (plugin names, rule prefixes)
 
-Rule names, rule options, and preset names are identical.
+The recommended presets use the `@graphql-analyzer` prefix.
 
 ```diff
 - import graphqlPlugin from "@graphql-eslint/eslint-plugin";
@@ -210,22 +210,15 @@ Rule names, rule options, and preset names are identical.
 
 ## Rule parity with `@graphql-eslint/eslint-plugin`
 
-The plugin's test suite diffs its rule set against `@graphql-eslint/eslint-plugin`
-and fails CI on unexpected divergence — migration stays a find-and-replace.
-Current intentional gaps:
-
-- **Validation rules** (from `graphql-js`'s `specifiedRules`: `known-type-names`,
-  `fields-on-correct-type`, `no-undefined-variables`, etc.) aren't exposed as
-  lint rules. They run as part of the analyzer's validation pass instead.
-
-See `packages/eslint-plugin/test/parity.test.mjs` for the full allowlist.
+The plugin tests shared lint rules against GraphQL ESLint fixtures.
+The recommended presets also report syntax and schema errors. See
+[validation rules](/graphql-analyzer/linting/migrating-from-graphql-eslint/#validation-rules)
+for severity overrides and differences in compiler diagnostics.
 
 ## Known limitations
 
 - ESLint legacy config (`.eslintrc`) is not supported — flat config only.
-- Autofix coverage matches upstream: `alphabetize` only. Other shared rules
-  ship `suggest` (suggestions) upstream and are not yet wired through our
-  ESLint shim.
+- Only `alphabetize` applies automatic fixes. Other rules can offer suggestions.
 
 See the [rules catalog](/graphql-analyzer/rules/catalog/) for the full list of
 rules available.
