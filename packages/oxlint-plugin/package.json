@@ -1,6 +1,6 @@
 {
   "name": "@graphql-analyzer/oxlint-plugin",
-  "version": "0.1.0-alpha.0",
+  "version": "0.1.0",
   "description": "Lint and validate GraphQL embedded in JavaScript and TypeScript with Oxlint",
   "license": "MIT OR Apache-2.0",
   "repository": {
@@ -20,7 +20,7 @@
     "test:unit": "node --test test/integration.test.mjs"
   },
   "dependencies": {
-    "@graphql-analyzer/core": "0.1.3"
+    "@graphql-analyzer/core": "0.1.4"
   },
   "devDependencies": {
     "oxlint": "^1.96.0"

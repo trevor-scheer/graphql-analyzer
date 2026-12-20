@@ -2,6 +2,17 @@
 
 All notable changes to `@graphql-analyzer/core` (the Rust analyzer callable
 from Node.js) will be documented in this file.
+## 0.1.4 (2026-12-20)
+
+### Features
+
+- Add `GraphqlProject` to validate and lint configured JavaScript and TypeScript files with an isolated project per working directory. ([#1155](https://github.com/trevor-scheer/graphql-analyzer/pull/1155))
+
+### Fixes
+
+- Extract static JavaScript and TypeScript literals marked with `/* GraphQL */`, including standalone templates. The default marker now ignores case. ([#1153](https://github.com/trevor-scheer/graphql-analyzer/pull/1153))
+- Point inline GraphQL diagnostics, fixes and suggestions at the correct host columns and avoid duplicate validation errors for fragments in sibling templates. ([#1154](https://github.com/trevor-scheer/graphql-analyzer/pull/1154))
+
 ## 0.1.3 (2026-05-04)
 
 ### Features
