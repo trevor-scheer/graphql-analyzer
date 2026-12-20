@@ -172,6 +172,20 @@ impl DiagnosticRange {
         Self { start, end }
     }
 
+    /// Map byte offsets within a GraphQL block to UTF-16 positions in the host file.
+    pub(crate) fn from_block_offsets(
+        file_index: &graphql_syntax::LineIndex,
+        block_offset: usize,
+        start: usize,
+        end: usize,
+    ) -> Self {
+        let position = |offset| {
+            let (line, column) = file_index.line_col(block_offset + offset);
+            Position::new(line as u32, column as u32)
+        };
+        Self::new(position(start), position(end))
+    }
+
     /// Create a zero-width range at a position
     #[must_use]
     pub const fn at(position: Position) -> Self {
@@ -187,7 +201,7 @@ impl DiagnosticRange {
 pub struct Position {
     /// Line number (0-indexed)
     pub line: u32,
-    /// Column number (0-indexed, UTF-8 byte offset)
+    /// Column number (0-indexed, UTF-16 code units)
     pub character: u32,
 }
 
