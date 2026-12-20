@@ -95,23 +95,39 @@ importers:
 
   packages/core/npm/win32-x64-msvc: {}
 
-  packages/eslint-plugin:
+  packages/custom-rules:
     dependencies:
       '@apollo/subgraph':
         specifier: 2.11.6
         version: 2.11.6(graphql@16.13.2)
+      '@graphql-tools/merge':
+        specifier: 9.1.9
+        version: 9.1.9(graphql@16.13.2)
+      graphql:
+        specifier: ^16.5.0
+        version: 16.13.2
+    devDependencies:
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.4
+      typescript:
+        specifier: ^7.0.1-rc
+        version: 7.0.2
+
+  packages/eslint-plugin:
+    dependencies:
       '@graphql-analyzer/core':
         specifier: 0.1.3
         version: link:../core
+      '@graphql-analyzer/custom-rules':
+        specifier: 0.1.0-alpha.0
+        version: link:../custom-rules
       '@graphql-tools/code-file-loader':
         specifier: 8.1.41
         version: 8.1.41(graphql@16.13.2)
       '@graphql-tools/graphql-tag-pluck':
         specifier: 8.3.39
         version: 8.3.39(graphql@16.13.2)
-      '@graphql-tools/merge':
-        specifier: 9.1.9
-        version: 9.1.9(graphql@16.13.2)
       '@graphql-tools/utils':
         specifier: 10.11.0
         version: 10.11.0(graphql@16.13.2)

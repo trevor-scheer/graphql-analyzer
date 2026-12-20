@@ -136,6 +136,9 @@ jobs:
         working-directory: packages/core
         run: pnpm exec napi artifacts --output-dir ../../napi-artifacts
 
+      - name: Build @graphql-analyzer/custom-rules
+        run: pnpm --filter @graphql-analyzer/custom-rules run build
+
       - name: Build ESLint plugin
         run: pnpm --filter @graphql-analyzer/eslint-plugin run build
 
@@ -146,5 +149,6 @@ jobs:
           --no-template
           './packages/core/npm/*'
           './packages/core'
+          './packages/custom-rules'
           './packages/eslint-plugin'
           './packages/oxlint-plugin'

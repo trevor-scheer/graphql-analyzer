@@ -282,6 +282,9 @@ jobs:
       - name: Build @graphql-analyzer/core native addon
         run: pnpm --filter @graphql-analyzer/core run build:debug
 
+      - name: Build @graphql-analyzer/custom-rules
+        run: pnpm --filter @graphql-analyzer/custom-rules run build
+
       - name: Build @graphql-analyzer/eslint-plugin
         run: pnpm --filter @graphql-analyzer/eslint-plugin run build
 

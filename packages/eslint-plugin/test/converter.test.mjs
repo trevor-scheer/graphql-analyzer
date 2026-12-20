@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { buildSchema, getLocation, parse, print, validate } from "graphql";
 import upstream from "@graphql-eslint/eslint-plugin";
 const require = createRequire(import.meta.url);
-const { convertDocument } = require("../dist/converter.js");
+const { convertDocument } = require("@graphql-analyzer/custom-rules");
 
 const schemaSdl = `enum Color { RED BLUE } input Filter { color: Color = RED }
   type Query { user(id: ID!, filter: Filter): User } type User { id: ID! name: String }`;

@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { buildASTSchema, buildSchema, Kind, print } from "graphql";
+import { buildSchema, Kind, print } from "graphql";
 import type { DocumentNode } from "graphql";
 import { GraphQLConfig, loadConfigSync } from "graphql-config";
 import type {
@@ -10,10 +10,9 @@ import type {
 } from "graphql-config";
 import { CodeFileLoader } from "@graphql-tools/code-file-loader";
 import type { GraphQLTagPluckOptions } from "@graphql-tools/graphql-tag-pluck";
-import { mergeTypeDefs } from "@graphql-tools/merge";
 import { parseGraphQLSDL } from "@graphql-tools/utils";
 import { findEmbeddedBlock } from "./embedded";
-import { getSiblings } from "./siblings";
+import { getSiblings, schemaFromDocuments } from "@graphql-analyzer/custom-rules";
 import { loadSources } from "./source-cache";
 import type { ParserOptions, ParserServices } from "./types";
 
@@ -130,29 +129,7 @@ export function createServices(options: ParserOptions, document: DocumentNode): 
                 print(definition),
               ]),
             ]);
-        return (schema = cachedSchema(key, () => {
-          const typeDefs = mergeTypeDefs(definitions);
-          const federation = typeDefs.definitions.some(
-            (node) =>
-              (node.kind === Kind.SCHEMA_EXTENSION || node.kind === Kind.SCHEMA_DEFINITION) &&
-              node.directives?.some(
-                (directive) =>
-                  directive.name.value === "link" &&
-                  directive.arguments?.some(
-                    (argument) =>
-                      argument.name.value === "url" &&
-                      argument.value.kind === Kind.STRING &&
-                      argument.value.value.includes("specs.apollo.dev/federation/"),
-                  ),
-              ),
-          );
-          if (federation) {
-            const { buildSubgraphSchema } =
-              require("@apollo/subgraph") as typeof import("@apollo/subgraph");
-            return buildSubgraphSchema(typeDefs);
-          }
-          return buildASTSchema(typeDefs);
-        }));
+        return (schema = cachedSchema(key, () => schemaFromDocuments(definitions)));
       } catch (error) {
         throw new Error(
           `Error while loading schema: ${error instanceof Error ? error.message : String(error)}`,

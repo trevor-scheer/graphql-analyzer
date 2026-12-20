@@ -12,6 +12,7 @@ and the `.github/workflows/release.yml` workflow.
 | `graphql-analyzer-lsp`           | Rust binary + VS Code extension (coupled) | independent      |
 | `graphql-analyzer-mcp`           | Rust binary (GH Release)                  | independent      |
 | `graphql-analyzer-core`          | npm packages (6) — native addon           | 0.1.0-alpha.x    |
+| `graphql-analyzer-custom-rules`  | npm package                               | 0.1.0            |
 | `graphql-analyzer-eslint-plugin` | npm package                               | 0.1.0-alpha.x    |
 | `graphql-analyzer-oxlint-plugin` | npm package                               | 0.1.0            |
 
@@ -74,6 +75,7 @@ The VS Code extension is packaged once per target (`darwin-arm64`, `darwin-x64`,
                      • publish-npm
                        • platform stubs (5) ─────────────────► npm
                        • @graphql-analyzer/core ─────────────► npm
+                       • @graphql-analyzer/custom-rules ─────► npm
                        • @graphql-analyzer/eslint-plugin ────► npm
                        • @graphql-analyzer/oxlint-plugin ────► npm
                      • update-homebrew-formula ──────────────► homebrew-tap
@@ -105,6 +107,7 @@ Short description of the user-facing change. ([#123](https://github.com/trevor-s
 | LSP or VS Code extension change             | `graphql-analyzer-lsp`           |
 | MCP server change                           | `graphql-analyzer-mcp`           |
 | Native addon, dispatcher or platform change | `graphql-analyzer-core`          |
+| Shared GraphQL rule API                     | `graphql-analyzer-custom-rules`  |
 | ESLint plugin (JS-only change)              | `graphql-analyzer-eslint-plugin` |
 | Oxlint plugin (JS-only change)              | `graphql-analyzer-oxlint-plugin` |
 | New lint rule                               | whichever consumers are affected |
@@ -120,7 +123,7 @@ The workflow uses npm [Trusted Publishing](https://docs.npmjs.com/trusted-publis
 the `release.yml` workflow in `trevor-scheer/graphql-analyzer`. Leave the
 environment field empty.
 
-Before the first release of a new package such as `@graphql-analyzer/oxlint-plugin`,
+Before the first release of `@graphql-analyzer/custom-rules` or `@graphql-analyzer/oxlint-plugin`,
 make sure its name is registered on npm so you can configure the trusted publisher.
 [Staging a new package](https://docs.npmjs.com/staged-publishing/) reserves its
 name with a public placeholder. Make the first successful publish within two days of
@@ -134,9 +137,9 @@ publish.
 ### Publish ordering and idempotency
 
 The `publish-npm` job publishes the five platform stubs first, followed by
-`@graphql-analyzer/core`, then the ESLint and Oxlint plugins. The dispatcher pins
+`@graphql-analyzer/core`, `@graphql-analyzer/custom-rules` and the two lint plugins. The dispatcher pins
 each platform package in `optionalDependencies`. Both plugins pin the dispatcher
-in `dependencies`, so their releases must follow the corresponding core release.
+in `dependencies`. The ESLint plugin also pins the shared custom rule package.
 
 The workflow skips a package if `npm view <name>@<version>` shows that version is
 already on the registry, so a re-run of a partially-completed job picks up where
@@ -154,7 +157,8 @@ knope --validate
 # Build the native addon locally (debug)
 pnpm --filter @graphql-analyzer/core run build:debug
 
-# Build the ESLint plugin
+# Build the shared rule package and the ESLint plugin
+pnpm --filter @graphql-analyzer/custom-rules run build
 pnpm --filter @graphql-analyzer/eslint-plugin run build
 
 # Exercise the Oxlint plugin against the local native addon

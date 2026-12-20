@@ -27,6 +27,7 @@ test("mixed changes and uncertain diffs use full CI", () => {
 
 test("package previews run for source, manifest, and workflow changes", () => {
   assert.equal(requiresPackagePreview(["crates/napi/src/lib.rs"]), true);
+  assert.equal(requiresPackagePreview(["packages/custom-rules/src/index.ts"]), true);
   assert.equal(requiresPackagePreview(["packages/eslint-plugin/src/index.ts"]), true);
   assert.equal(requiresPackagePreview(["packages/oxlint-plugin/index.js"]), true);
   assert.equal(requiresPackagePreview(["pnpm-lock.yaml"]), true);
@@ -39,6 +40,7 @@ test("package previews run for source, manifest, and workflow changes", () => {
 
 test("JavaScript-only changes skip Rust jobs", () => {
   assert.equal(requiresRustCi(["package.json", "pnpm-lock.yaml"]), false);
+  assert.equal(requiresRustCi(["packages/custom-rules/src/index.ts"]), false);
   assert.equal(requiresRustCi(["packages/eslint-plugin/src/parser.ts"]), false);
   assert.equal(requiresRustCi(["packages/oxlint-plugin/index.js"]), false);
   assert.equal(requiresRustCi(["packages/web-ide/src/App.tsx"]), false);

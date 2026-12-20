@@ -1,7 +1,7 @@
 import { GraphQLError, Lexer, Source, TokenKind } from "graphql";
 import { Location } from "graphql/language/ast";
 import { parseGraphQLSDL } from "@graphql-tools/utils";
-import { convertDocument } from "./converter";
+import { convertDocument } from "@graphql-analyzer/custom-rules";
 import { createServices } from "./services";
 import type { GraphQLESLintParseResult, ParserOptions } from "./types";
 
