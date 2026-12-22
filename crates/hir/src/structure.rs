@@ -397,6 +397,8 @@ pub fn file_structure(
             BlockContext::pure_graphql()
         };
 
+        let first_type = type_defs.len();
+        let first_directive = directive_defs.len();
         extract_from_document(
             doc.ast,
             file_id,
@@ -406,6 +408,25 @@ pub fn file_structure(
             &mut fragments,
             &mut directive_defs,
         );
+        // Schema ranges are consumed directly by file-based rules and IDE
+        // queries. Unlike operations, they carry no template context.
+        if doc.byte_offset > 0
+            && (type_defs.len() > first_type || directive_defs.len() > first_directive)
+        {
+            let index = graphql_syntax::line_index(db, content);
+            let offset = |pos: TextSize| {
+                TextSize::from(index.host_offset(doc.byte_offset, usize::from(pos)) as u32)
+            };
+            map_schema_ranges(
+                &mut type_defs[first_type..],
+                &mut directive_defs[first_directive..],
+                |range| {
+                    if !range.is_empty() {
+                        *range = TextRange::new(offset(range.start()), offset(range.end()));
+                    }
+                },
+            );
+        }
         if block_idx > 0 {
             let ops_len = operations.len();
             for op in operations.iter_mut().skip(ops_len.saturating_sub(1)) {
@@ -421,6 +442,51 @@ pub fn file_structure(
         fragments: Arc::new(fragments),
         directive_defs: Arc::new(directive_defs),
     })
+}
+
+fn map_schema_ranges(
+    types: &mut [TypeDef],
+    directives: &mut [DirectiveDef],
+    map: impl Fn(&mut TextRange),
+) {
+    let map_usages = |usages: &mut [DirectiveUsage]| {
+        for usage in usages {
+            map(&mut usage.name_range);
+            for arg in &mut usage.arguments {
+                map(&mut arg.value_range);
+            }
+        }
+    };
+    let map_arguments = |args: &mut [ArgumentDef]| {
+        for arg in args {
+            map(&mut arg.name_range);
+            map(&mut arg.definition_range);
+            map(&mut arg.type_ref.name_range);
+            map_usages(&mut arg.directives);
+        }
+    };
+    for ty in types {
+        map(&mut ty.name_range);
+        map(&mut ty.definition_range);
+        map_usages(&mut ty.directives);
+        for field in &mut ty.fields {
+            map(&mut field.name_range);
+            map(&mut field.definition_range);
+            map(&mut field.type_ref.name_range);
+            map_usages(&mut field.directives);
+            map_arguments(&mut field.arguments);
+        }
+        for value in &mut ty.enum_values {
+            map(&mut value.name_range);
+            map(&mut value.definition_range);
+            map_usages(&mut value.directives);
+        }
+    }
+    for directive in directives {
+        map(&mut directive.name_range);
+        map(&mut directive.definition_range);
+        map_arguments(&mut directive.arguments);
+    }
 }
 
 fn extract_from_document(

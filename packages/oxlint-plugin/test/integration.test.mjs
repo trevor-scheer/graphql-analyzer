@@ -160,3 +160,48 @@ test("fails with a configuration error when the schema cannot be loaded", (t) =>
   assert.equal(result.status, 1);
   assert.match(result.stdout + result.stderr, /No local schema files loaded/);
 });
+
+test("checks extension members at their original template locations", (t) => {
+  const root = project(
+    t,
+    {
+      ".graphqlrc.yml": "schema: schema/*.ts\ndocuments: client/*.ts\n",
+      "schema/types.ts": `import { gql } from "graphql-modules"; export const schema = gql\`
+        type Query { one: Int }
+        input Filter { id: ID }
+        enum Color { RED }
+        interface Item { id: ID }
+      \`;`,
+      "schema/extensions.ts": `import { gql } from "graphql-modules"; export const first = gql\`extend type Query { two: Int }\`;
+        export const more = gql\`
+          extend type Query {
+            """Field"""
+            getThree("""Argument""" filter: Filter): Int
+          }
+          extend input Filter { """Input""" color: Color }
+          extend enum Color { """Value""" BLUE }
+          extend interface Item { """Interface field""" label: String }
+        \`;`,
+    },
+    {
+      "graphql-analyzer/validation": "error",
+      "graphql-analyzer/description-style": ["error", { style: "inline" }],
+      "graphql-analyzer/naming-convention": [
+        "error",
+        {
+          FieldDefinition: "camelCase",
+          "FieldDefinition[parent.name.value=Query]": { forbiddenPrefixes: ["get"] },
+        },
+      ],
+    },
+  );
+  const diagnostics = lint(root, "schema/extensions.ts");
+  assert.deepEqual(diagnostics.map((d) => d.token).sort(), [
+    '"""Argument"""',
+    '"""Field"""',
+    '"""Input"""',
+    '"""Interface field"""',
+    '"""Value"""',
+    "getThree",
+  ]);
+});

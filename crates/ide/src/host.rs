@@ -211,6 +211,36 @@ impl AnalysisHost {
         config: &graphql_config::ProjectConfig,
         base_dir: &std::path::Path,
     ) -> anyhow::Result<SchemaLoadResult> {
+        self.load_schema_files(
+            config,
+            base_dir,
+            #[cfg(feature = "extract")]
+            true,
+        )
+    }
+
+    /// Keep all schema templates under the host URI. Linter plugins refresh
+    /// the complete file on each visit, so registering separate virtual files
+    /// would leave duplicate definitions in the project.
+    pub fn load_schema_hosts(
+        &mut self,
+        config: &graphql_config::ProjectConfig,
+        base_dir: &std::path::Path,
+    ) -> anyhow::Result<SchemaLoadResult> {
+        self.load_schema_files(
+            config,
+            base_dir,
+            #[cfg(feature = "extract")]
+            false,
+        )
+    }
+
+    fn load_schema_files(
+        &mut self,
+        config: &graphql_config::ProjectConfig,
+        base_dir: &std::path::Path,
+        #[cfg(feature = "extract")] split_blocks: bool,
+    ) -> anyhow::Result<SchemaLoadResult> {
         const SCHEMA_BUILTINS: &str = include_str!("schema_builtins.graphql");
         const APOLLO_CLIENT_BUILTINS: &str = include_str!("apollo_client_builtins.graphql");
         const RELAY_CLIENT_BUILTINS: &str = include_str!("relay_client_builtins.graphql");
@@ -329,10 +359,14 @@ impl AnalysisHost {
                                                         });
                                                     }
 
-                                                    if blocks.len() == 1 {
-                                                        // Single block: store original TS/JS content
-                                                        // so the syntax crate can handle extraction
-                                                        // with proper line offsets
+                                                    if blocks.is_empty() {
+                                                        tracing::debug!(
+                                                            "No GraphQL blocks found in {}",
+                                                            entry.display()
+                                                        );
+                                                        continue;
+                                                    }
+                                                    if !split_blocks || blocks.len() == 1 {
                                                         self.add_file(
                                                             &FilePath::new(file_uri.clone()),
                                                             &content,
@@ -361,14 +395,7 @@ impl AnalysisHost {
                                                             count += 1;
                                                         }
                                                     }
-                                                    if blocks.is_empty() {
-                                                        tracing::debug!(
-                                                            "No GraphQL blocks found in {}",
-                                                            entry.display()
-                                                        );
-                                                    } else {
-                                                        loaded_paths.push(entry.clone());
-                                                    }
+                                                    loaded_paths.push(entry.clone());
                                                 }
                                                 Err(e) => {
                                                     tracing::warn!(

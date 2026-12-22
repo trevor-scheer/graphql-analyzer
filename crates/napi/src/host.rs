@@ -89,7 +89,7 @@ impl NapiAnalysisHost {
             host.set_extract_config(extract_config);
 
             let mut known_files = HashMap::new();
-            let schema_result = host.load_schemas_from_config(project, base_dir)?;
+            let schema_result = host.load_schema_hosts(project, base_dir)?;
             if self.scope == FileScope::Configured {
                 anyhow::ensure!(
                     schema_result.pending_introspections.is_empty(),
