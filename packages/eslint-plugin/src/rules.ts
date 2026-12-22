@@ -158,6 +158,23 @@ function makeRule(analyzerRuleName: string, description: string): Rule.RuleModul
             ? context.physicalFilename
             : context.filename;
           file.diagnostics ??= binding.lintFile(path, sourceCode.text, file.overrides);
+          // Most diagnostics have no edits. Build the offset table only when
+          // ESLint requests a fix or suggestion, and share it across reports.
+          let lineStarts: number[] | undefined;
+          const buildFixer = (jsFix: binding.JsFix) => (fixer: Rule.RuleFixer) => {
+            const starts = (lineStarts ??= computeLineStarts(sourceCode.text));
+            const edits = jsFix.edits.map((e) => ({
+              range: [
+                starts[e.rangeStartLine - 1] + (e.rangeStartColumn - 1),
+                starts[e.rangeEndLine - 1] + (e.rangeEndColumn - 1),
+              ] as [number, number],
+              text: e.newText,
+            }));
+            return edits.length === 1
+              ? fixer.replaceTextRange(edits[0].range, edits[0].text)
+              : edits.map((e) => fixer.replaceTextRange(e.range, e.text));
+          };
+
           for (const d of file.diagnostics) {
             if (reportRule(d, file) !== analyzerRuleName) continue;
             if (analyzerRuleName === "known-directives" && options?.ignoreClientDirectives) {
@@ -171,22 +188,6 @@ function makeRule(analyzerRuleName: string, description: string): Rule.RuleModul
                   start: { line: d.line, column: d.column - 1 },
                   end: { line: d.endLine, column: d.endColumn - 1 },
                 };
-            // Materialize line-starts once per Program() visit so both fix
-            // and suggestion fixers reuse the same offset table.
-            const lineStarts = computeLineStarts(context.sourceCode.text);
-            const buildFixer = (jsFix: binding.JsFix) => (fixer: Rule.RuleFixer) => {
-              const edits = jsFix.edits.map((e) => ({
-                range: [
-                  lineStarts[e.rangeStartLine - 1] + (e.rangeStartColumn - 1),
-                  lineStarts[e.rangeEndLine - 1] + (e.rangeEndColumn - 1),
-                ] as [number, number],
-                text: e.newText,
-              }));
-              if (edits.length === 1) {
-                return fixer.replaceTextRange(edits[0].range, edits[0].text);
-              }
-              return edits.map((e) => fixer.replaceTextRange(e.range, e.text));
-            };
             const fix =
               d.fix && ESLINT_FIXABLE_RULES.has(analyzerRuleName) ? buildFixer(d.fix) : undefined;
             // Suggestions are independent of the fix surface — every
@@ -222,9 +223,8 @@ function makeRule(analyzerRuleName: string, description: string): Rule.RuleModul
   return rule;
 }
 
-// Cache line-start byte offsets so fix edits can map (line, column) → byte
-// range. Computed lazily per `Program()` visit since context.sourceCode.text
-// is stable within a single lint pass.
+// Match the analyzer's LF boundaries. ESLint also treats Unicode line
+// separators in GraphQL strings as line breaks.
 function computeLineStarts(text: string): number[] {
   const starts = [0];
   for (let i = 0; i < text.length; i++) {
