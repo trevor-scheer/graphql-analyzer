@@ -27,11 +27,9 @@ const CONFIG_FILENAMES = [
   "graphql.config.ts",
 ];
 
-// One-time init is keyed by resolved config path rather than a global flag.
-// ESLint invocations that span multiple projects (monorepos) then get the
-// right config per file rather than whichever project's config loaded first.
-// Rust-side Salsa also tolerates repeated init calls for the same config.
-const initializedConfigs = new Set<string>();
+// The native host replaces its projects on init. Returning to an earlier
+// config must reload it even when we have visited that directory before.
+let activeConfig: string | undefined;
 const missingConfigDirs = new Set<string>();
 
 function findConfigFile(startDir: string): string | null {
@@ -61,11 +59,10 @@ function ensureInitialized(filePath: string): void {
   }
 
   const resolved = path.resolve(configPath);
-  if (initializedConfigs.has(resolved)) return;
+  if (activeConfig === resolved) return;
 
   try {
     coreBinding.init(resolved);
-    initializedConfigs.add(resolved);
   } catch (err) {
     // Surface malformed configs instead of silently linting without project
     // context — otherwise the user just sees "no diagnostics" with no signal.
@@ -73,9 +70,8 @@ function ensureInitialized(filePath: string): void {
     console.warn(
       `[@graphql-analyzer/eslint-plugin] Failed to load config at ${resolved}: ${message}`,
     );
-    // Remember we tried; don't retry on every file.
-    initializedConfigs.add(resolved);
   }
+  activeConfig = resolved;
 }
 
 export function lintFile(
@@ -90,8 +86,6 @@ export function lintFile(
   overrides?: Record<string, unknown>,
 ): JsDiagnostic[] {
   ensureInitialized(filePath);
-  // No TS-side cache: the Rust analyzer is Salsa-memoized, and any cache here
-  // would need a content hash (not just length) to avoid stale results.
   // JSON-string transport at the napi boundary keeps the addon signature
   // simple — the Rust side parses with serde.
   const overridesJson = overrides ? JSON.stringify(overrides) : undefined;
