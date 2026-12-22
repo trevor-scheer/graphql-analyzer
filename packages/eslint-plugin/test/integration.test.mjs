@@ -16,9 +16,10 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { ESLint } from "eslint";
+import { ESLint, Linter } from "eslint";
 
 import plugin from "../dist/index.js";
+import binding from "../dist/binding.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const fixtureRoot = path.resolve(__dirname, "../../../test-workspace/eslint-migration");
@@ -86,6 +87,66 @@ test("produces no diagnostics on valid GraphQL", async () => {
   });
   const diags = results[0].messages.filter((m) => m.ruleId?.startsWith("@graphql-analyzer/"));
   assert.equal(diags.length, 0, `expected 0 plugin diagnostics, got ${diags.length}`);
+});
+
+test("rules share one analysis per pass even when ESLint reuses SourceCode", (t) => {
+  const lint = t.mock.method(binding, "lintFile", () => []);
+  const linter = new Linter();
+  const config = {
+    languageOptions: { parser: plugin.parser },
+    plugins: { "@graphql-analyzer": plugin },
+  };
+  const depth = (maxDepth) => ["warn", { maxDepth }];
+  linter.verify("query Named { hello }", {
+    ...config,
+    rules: {
+      "@graphql-analyzer/no-anonymous-operations": "error",
+      "@graphql-analyzer/selection-set-depth": depth(4),
+    },
+  });
+  linter.verify(linter.getSourceCode(), {
+    ...config,
+    rules: { "@graphql-analyzer/selection-set-depth": depth(2) },
+  });
+  assert.deepEqual(
+    lint.mock.calls.map((call) => call.arguments[2]),
+    [
+      {
+        noAnonymousOperations: { severity: "warn" },
+        selectionSetDepth: { severity: "warn", options: { maxDepth: 4 } },
+      },
+      { selectionSetDepth: { severity: "warn", options: { maxDepth: 2 } } },
+    ],
+  );
+});
+
+test("returning to a config after a different project uses its own schema", async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), "eslint-config-switch-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const dir of ["a", "b"]) {
+    mkdirSync(path.join(root, dir));
+    writeFileSync(path.join(root, dir, ".graphqlrc.yaml"), "schema: schema.graphql\n");
+    const directive = dir === "a" ? ' @deprecated(reason: "use newField")' : "";
+    writeFileSync(path.join(root, dir, "schema.graphql"), `type Query { old: String${directive} }`);
+  }
+  const linter = new ESLint({
+    cwd: root,
+    overrideConfigFile: true,
+    overrideConfig: {
+      files: ["**/*.graphql"],
+      languageOptions: { parser: plugin.parser },
+      plugins: { "@graphql-analyzer": plugin },
+      rules: { "@graphql-analyzer/no-deprecated": "error" },
+    },
+  });
+  for (const filePath of ["a/one.graphql", "b/one.graphql", "a/two.graphql"]) {
+    const [result] = await linter.lintText("query Named { old }", { filePath });
+    assert.deepEqual(
+      result.messages.map((message) => message.ruleId),
+      filePath.startsWith("a/") ? ["@graphql-analyzer/no-deprecated"] : [],
+      filePath,
+    );
+  }
 });
 
 test("every preset loads without ESLint validation errors", async () => {
