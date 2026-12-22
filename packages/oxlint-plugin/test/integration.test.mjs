@@ -144,6 +144,40 @@ test("reports inline lint spans and scopes options to their matching files", (t)
   ]);
 });
 
+test("the native project applies each override set to the original lint config", (t) => {
+  const source = "query Hello { hello hello }";
+  const root = project(
+    t,
+    {
+      ".graphqlrc.yml": `schema: schema.graphql
+documents: query.graphql
+extensions:
+  graphql-analyzer:
+    lint:
+      rules:
+        noDuplicateFields: warn
+`,
+      "schema.graphql": "type Query { hello: String }",
+      "query.graphql": source,
+    },
+    {},
+  );
+  const { GraphqlProject } = require("@graphql-analyzer/core");
+  const analyzer = new GraphqlProject(root);
+  function duplicateCount(overrides) {
+    return analyzer
+      .lintFile(join(root, "query.graphql"), source, JSON.stringify(overrides))
+      .filter((d) => d.rule === "noDuplicateFields").length;
+  }
+
+  assert.equal(duplicateCount(), 1);
+  assert.equal(duplicateCount({ noDuplicateFields: "off" }), 0);
+  assert.equal(duplicateCount({ noDuplicateFields: "off" }), 0);
+  assert.equal(duplicateCount({ noAnonymousOperations: "warn" }), 1);
+  assert.equal(duplicateCount({ noDuplicateFields: "off" }), 0);
+  assert.equal(duplicateCount(), 1);
+});
+
 test("fails with a configuration error when the schema cannot be loaded", (t) => {
   const root = project(
     t,
