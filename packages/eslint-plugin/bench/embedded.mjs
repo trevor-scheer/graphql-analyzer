@@ -27,13 +27,13 @@ export function configureOxlint(cwd) {
   );
 }
 
-export function runEmbedded(cwd, scope, operations) {
+export function runEmbedded(cwd, scope, operations, nodeArgs = []) {
   const isOxlint = scope === "oxlint";
   const cli = isOxlint ? [oxlint] : [eslint, "--config", config];
   const start = performance.now();
   const result = spawnSync(
     process.execPath,
-    ["--import", usage, ...cli, "-f", "json", "operations"],
+    [...nodeArgs, "--import", usage, ...cli, "-f", "json", "operations"],
     {
       cwd,
       env: { ...process.env, NODE_ENV: "production", BENCH_PLUGIN: scope },

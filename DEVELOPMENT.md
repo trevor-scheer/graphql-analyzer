@@ -275,6 +275,34 @@ some spec rules internally, so matching settings and diagnostics do not
 imply identical internal checks. Results don't measure incremental editor
 updates or the cost of reporting hundreds of diagnostics in a single file.
 
+#### Profiling a lint run
+
+Use `--profile <directory>` to run each plugin once and write an interactive
+HTML flame graph and a raw Node `.cpuprofile` per workload. Use separate
+directories to keep before and after profiles. Run timings separately since
+sampling affects performance.
+
+```bash
+pnpm bench:eslint --sizes 1000 --profile target/profiles/standalone
+pnpm bench:eslint --embedded --sizes 1000 --profile target/profiles/embedded
+
+# Time or profile a local, self-contained SDL file
+pnpm bench:eslint --schema path/to/schema.graphql
+pnpm bench:eslint --schema path/to/schema.graphql --profile target/profiles/local
+```
+
+`--schema` copies only the SDL file into a temporary project and runs the
+recommended schema rules. Check diagnostic counts before comparing times.
+Unlike generated fixtures, real schemas can yield different counts. For
+example, a large number of fixes can make range conversion expensive.
+
+Open an HTML file locally. Frame width shows the share of samples in the
+function and its callees. Hover for details or click to zoom. The table
+ranks functions by samples spent in the function itself. Node profiles the
+main JavaScript thread. Time in the Rust addon can appear under the calling
+JavaScript function, and native worker threads are outside this view.
+Profiles can include local file paths.
+
 ### Rust
 
 ```bash
