@@ -92,7 +92,7 @@ fn lint_file_impl(
         ));
     } else if metadata.is_schema(db) {
         tracing::debug!(uri = %uri, "Running schema lints");
-        diagnostics.extend(schema_lints(db, file_id, content, project_files));
+        diagnostics.extend(schema_lints(db, file_id, content, metadata, project_files));
     }
 
     diagnostics.extend(unused_ignore_diagnostics(
@@ -147,6 +147,7 @@ fn standalone_document_lints(
         diagnostics.extend(convert_lint_diagnostics(
             db,
             content,
+            metadata,
             lint_diags,
             rule.name(),
             severity,
@@ -196,6 +197,7 @@ fn document_schema_lints(
         diagnostics.extend(convert_lint_diagnostics(
             db,
             content,
+            metadata,
             lint_diags,
             rule.name(),
             severity,
@@ -210,6 +212,7 @@ fn schema_lints(
     db: &dyn GraphQLAnalysisDatabase,
     file_id: FileId,
     content: FileContent,
+    metadata: FileMetadata,
     project_files: ProjectFiles,
 ) -> Vec<Diagnostic> {
     let lint_config = db.lint_config();
@@ -247,6 +250,7 @@ fn schema_lints(
             diagnostics.extend(convert_lint_diagnostics(
                 db,
                 content,
+                metadata,
                 file_lint_diags.clone(),
                 rule.name(),
                 severity,
@@ -302,7 +306,8 @@ fn project_lint_diagnostics_impl(
         );
 
         for (file_id, file_lint_diags) in lint_diags {
-            let Some((content, _)) = find_file_content_and_metadata(db, project_files, file_id)
+            let Some((content, metadata)) =
+                find_file_content_and_metadata(db, project_files, file_id)
             else {
                 tracing::warn!(?file_id, "Could not find content for file");
                 continue;
@@ -311,8 +316,14 @@ fn project_lint_diagnostics_impl(
             let severity = lint_config
                 .get_severity(rule.name())
                 .map_or(Severity::Warning, convert_severity);
-            let converted =
-                convert_lint_diagnostics(db, content, file_lint_diags, rule.name(), severity);
+            let converted = convert_lint_diagnostics(
+                db,
+                content,
+                metadata,
+                file_lint_diags,
+                rule.name(),
+                severity,
+            );
             diagnostics_by_file
                 .entry(file_id)
                 .or_default()
@@ -407,7 +418,7 @@ pub fn lint_file_with_fixes(
         }
     }
 
-    filter_suppressed_diagnostics(db, content, all_diagnostics)
+    filter_suppressed_diagnostics(db, content, metadata, all_diagnostics)
 }
 
 /// Get project-wide raw lint diagnostics (with fix information preserved)
@@ -444,8 +455,11 @@ pub fn project_lint_diagnostics_with_fixes(
 
     // Filter suppressed diagnostics per file
     for (file_id, diags) in &mut diagnostics_by_file {
-        if let Some((content, _)) = find_file_content_and_metadata(db, project_files, *file_id) {
-            let filtered = filter_suppressed_diagnostics(db, content, std::mem::take(diags));
+        if let Some((content, metadata)) =
+            find_file_content_and_metadata(db, project_files, *file_id)
+        {
+            let filtered =
+                filter_suppressed_diagnostics(db, content, metadata, std::mem::take(diags));
             *diags = filtered;
         }
     }
@@ -585,29 +599,44 @@ fn unused_ignore_diagnostics(
 fn filter_suppressed_diagnostics(
     db: &dyn GraphQLAnalysisDatabase,
     content: FileContent,
+    metadata: FileMetadata,
     diagnostics: Vec<graphql_linter::LintDiagnostic>,
 ) -> Vec<graphql_linter::LintDiagnostic> {
     let file_text = content.text(db);
-    let file_line_index = graphql_syntax::line_index(db, content);
-    let file_ignores = graphql_linter::ignore::parse_ignore_directives(&file_text);
-    let file_suppressions = graphql_linter::eslint_disable::Suppressions::from_source(&file_text);
+    if diagnostics.is_empty()
+        || !(file_text.contains("eslint-") || file_text.contains("graphql-analyzer-ignore"))
+    {
+        return diagnostics;
+    }
 
+    // Schema ranges are host-relative, while syntax visitors carry a block
+    // offset. Resolve both to the owning template so a disable comment in
+    // one document never affects a sibling in the same host file.
+    let file_index = graphql_syntax::line_index(db, content);
+    let parse = graphql_syntax::parse(db, content, metadata);
+    let blocks: Vec<_> = parse
+        .documents()
+        .map(|doc| {
+            (
+                doc.byte_offset,
+                doc.line_offset as usize,
+                graphql_linter::ignore::parse_ignore_directives(doc.source),
+                graphql_linter::eslint_disable::Suppressions::from_source(doc.source),
+            )
+        })
+        .collect();
     diagnostics
         .into_iter()
         .filter(|ld| {
-            if let Some(ref block_source) = ld.span.source {
-                let block_line_index = graphql_syntax::LineIndex::new(block_source);
-                let (sl, _) = block_line_index.line_col(ld.span.start);
-                let block_ignores = graphql_linter::ignore::parse_ignore_directives(block_source);
-                let block_suppressions =
-                    graphql_linter::eslint_disable::Suppressions::from_source(block_source);
-                !graphql_linter::ignore::is_suppressed(&block_ignores, sl, &ld.rule)
-                    && !block_suppressions.is_suppressed(&ld.rule, sl as u32 + 1)
-            } else {
-                let (sl, _) = file_line_index.line_col(ld.span.start);
-                !graphql_linter::ignore::is_suppressed(&file_ignores, sl, &ld.rule)
-                    && !file_suppressions.is_suppressed(&ld.rule, sl as u32 + 1)
-            }
+            let start = file_index.host_offset(ld.span.byte_offset, ld.span.start);
+            let Some((_, line_offset, ignores, suppressions)) =
+                blocks.iter().rev().find(|(offset, ..)| *offset <= start)
+            else {
+                return true;
+            };
+            let line = file_index.line_col(start).0 - line_offset;
+            !graphql_linter::ignore::is_suppressed(ignores, line, &ld.rule)
+                && !suppressions.is_suppressed(&ld.rule, line as u32 + 1)
         })
         .collect()
 }
@@ -621,6 +650,7 @@ fn filter_suppressed_diagnostics(
 fn convert_lint_diagnostics(
     db: &dyn GraphQLAnalysisDatabase,
     content: FileContent,
+    metadata: FileMetadata,
     lint_diags: Vec<graphql_linter::LintDiagnostic>,
     rule_name: &str,
     configured_severity: Severity,
@@ -628,7 +658,7 @@ fn convert_lint_diagnostics(
     use graphql_linter::DiagnosticSeverity as LintSev;
 
     let file_index = graphql_syntax::line_index(db, content);
-    filter_suppressed_diagnostics(db, content, lint_diags)
+    filter_suppressed_diagnostics(db, content, metadata, lint_diags)
         .into_iter()
         .map(|ld| {
             let range = |start, end| {
