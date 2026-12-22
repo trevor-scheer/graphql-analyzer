@@ -211,7 +211,12 @@ impl AnalysisHost {
         config: &graphql_config::ProjectConfig,
         base_dir: &std::path::Path,
     ) -> anyhow::Result<SchemaLoadResult> {
-        self.load_schema_files(config, base_dir, true)
+        self.load_schema_files(
+            config,
+            base_dir,
+            #[cfg(feature = "extract")]
+            true,
+        )
     }
 
     /// Keep all schema templates under the host URI. Linter plugins refresh
@@ -222,14 +227,19 @@ impl AnalysisHost {
         config: &graphql_config::ProjectConfig,
         base_dir: &std::path::Path,
     ) -> anyhow::Result<SchemaLoadResult> {
-        self.load_schema_files(config, base_dir, false)
+        self.load_schema_files(
+            config,
+            base_dir,
+            #[cfg(feature = "extract")]
+            false,
+        )
     }
 
     fn load_schema_files(
         &mut self,
         config: &graphql_config::ProjectConfig,
         base_dir: &std::path::Path,
-        split_blocks: bool,
+        #[cfg(feature = "extract")] split_blocks: bool,
     ) -> anyhow::Result<SchemaLoadResult> {
         const SCHEMA_BUILTINS: &str = include_str!("schema_builtins.graphql");
         const APOLLO_CLIENT_BUILTINS: &str = include_str!("apollo_client_builtins.graphql");
