@@ -1,4 +1,3 @@
-import { createHash } from "crypto";
 import type { Rule } from "eslint";
 import * as binding from "./binding";
 
@@ -6,62 +5,15 @@ function toKebabCase(name: string): string {
   return name.replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase();
 }
 
-// Per-file diagnostic cache keyed by filename + content hash + per-rule
-// overrides hash. ESLint's rule machinery calls every rule's Program visitor
-// for each file; without a cache the Rust `lint_file` would run once per
-// (rule × file) instead of once per file. The content hash rules out
-// stale-content collisions that a length-based key would miss (e.g.,
-// successive `lintText` calls with same-length inputs).
-//
-// The overrides hash is part of the key so that different rules' option sets
-// don't share a cache slot. Rules with no ESLint-config options (no second
-// rule entry) all hit the same slot — common case stays one binding call per
-// file. Each rule that DOES carry options triggers its own cache slot, so
-// per-rule binding calls are O(rules-with-options) rather than O(rules).
-const fileCache = new Map<string, binding.JsDiagnostic[]>();
+// ESLint creates every enabled rule before it visits Program. Keep options
+// and the shared analysis scoped to that SourceCode (including overrides).
+type FileState = {
+  overrides: Record<string, { severity: string; options?: unknown }>;
+  validationRules: Set<string>;
+  diagnostics?: binding.JsDiagnostic[];
+};
 
-function stableJson(value: unknown): string {
-  // Stable serialization so option-equivalent objects with reordered keys
-  // share a cache slot. Recurses through arrays and objects; primitives
-  // round-trip via JSON.stringify.
-  if (value === null || typeof value !== "object") return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
-  const keys = Object.keys(value as Record<string, unknown>).sort();
-  const entries = keys.map(
-    (k) => `${JSON.stringify(k)}:${stableJson((value as Record<string, unknown>)[k])}`,
-  );
-  return `{${entries.join(",")}}`;
-}
-
-function cacheKey(filePath: string, source: string, overrides?: Record<string, unknown>): string {
-  const overridesPart = overrides && Object.keys(overrides).length > 0 ? stableJson(overrides) : "";
-  const digest = createHash("sha1").update(source).update("\0").update(overridesPart).digest("hex");
-  return `${filePath}\0${digest}`;
-}
-
-function diagnosticsFor(
-  filePath: string,
-  source: string,
-  overrides?: Record<string, unknown>,
-): binding.JsDiagnostic[] {
-  const key = cacheKey(filePath, source, overrides);
-  const cached = fileCache.get(key);
-  if (cached) return cached;
-  const fresh = binding.lintFile(filePath, source, overrides);
-  fileCache.set(key, fresh);
-  return fresh;
-}
-
-// Per-rule override registry populated as ESLint instantiates each rule for a
-// file (`create(context)`). ESLint calls every enabled rule's `create()`
-// before any visitor method fires, so by the time the first `Program()`
-// runs the registry already contains every rule's ESLint-config options
-// for the current run. That lets the binding call use one merged overrides
-// payload instead of one binding call per rule. Different ESLint runs may
-// enable different rules, but options for a given rule are stable across
-// files within a run, so a Map keyed by analyzer rule name converges to
-// the right snapshot.
-const overridesByRule = new Map<string, { severity: string; options?: unknown }>();
+const files = new WeakMap<object, FileState>();
 
 // Recursively convert any `RegExp` instances to their `.source` string. JS
 // configs (e.g. `forbiddenPatterns: [/foo/i]`) carry RegExp instances; those
@@ -92,25 +44,14 @@ function normalizeRegExps(value: unknown): unknown {
   return value;
 }
 
-function registerOverride(analyzerRuleName: string, options: unknown): void {
-  // ESLint only invokes `create()` for rules enabled at warn or error
-  // (level >= 1), so just registering forces the analyzer to enable the
-  // rule. Severity here is the analyzer's "should I run this rule?" flag,
-  // not the user-facing severity — ESLint stamps its own level on the
-  // resulting messages. `"warn"` is the safe lower bound that always
-  // enables the rule.
-  const normalized = options !== undefined ? normalizeRegExps(options) : undefined;
-  overridesByRule.set(analyzerRuleName, {
-    severity: "warn",
-    ...(normalized !== undefined ? { options: normalized } : {}),
-  });
-}
-
-function buildOverridesPayload(): Record<string, unknown> | undefined {
-  if (overridesByRule.size === 0) return undefined;
-  const out: Record<string, unknown> = {};
-  for (const [name, cfg] of overridesByRule) out[name] = cfg;
-  return out;
+function reportRule(d: binding.JsDiagnostic, file: FileState): string {
+  if (d.source === "graphql-linter") {
+    if (d.rule === "uniqueNames" && d.messageId && file.validationRules.has(d.messageId)) {
+      return d.messageId;
+    }
+    return d.rule;
+  }
+  return file.validationRules.has(d.rule) ? d.rule : "validation";
 }
 
 // Rules where graphql-eslint reports a single-position `loc` (start only) so
@@ -195,19 +136,35 @@ function makeRule(analyzerRuleName: string, description: string): Rule.RuleModul
       messages: {},
     },
     create(context) {
-      // Register this rule's ESLint-config options into the shared registry
-      // so the eventual binding call carries every enabled rule's overrides
-      // in one payload (one binding call per file, not per rule).
-      registerOverride(analyzerRuleName, context.options[0]);
+      const { sourceCode } = context;
+      if (!files.has(sourceCode))
+        files.set(sourceCode, { overrides: {}, validationRules: new Set() });
+      const file = files.get(sourceCode)!;
+      const options = context.options[0];
+      if (VALIDATION_RULES.has(analyzerRuleName)) {
+        file.validationRules.add(analyzerRuleName);
+        if (
+          analyzerRuleName === "unique-operation-name" ||
+          analyzerRuleName === "unique-fragment-name"
+        ) {
+          file.overrides.uniqueNames = { severity: "warn" };
+        }
+      } else {
+        file.overrides[analyzerRuleName] = { severity: "warn", options: normalizeRegExps(options) };
+      }
       return {
         Program() {
-          const diagnostics = diagnosticsFor(
-            context.filename,
-            context.sourceCode.text,
-            buildOverridesPayload(),
-          );
-          for (const d of diagnostics) {
-            if (d.rule !== analyzerRuleName) continue;
+          const path = context.filename.endsWith("_host.graphql")
+            ? context.physicalFilename
+            : context.filename;
+          file.diagnostics ??= binding.lintFile(path, sourceCode.text, file.overrides);
+          for (const d of file.diagnostics) {
+            if (reportRule(d, file) !== analyzerRuleName) continue;
+            if (analyzerRuleName === "known-directives" && options?.ignoreClientDirectives) {
+              const line = sourceCode.lines[d.line - 1];
+              const directive = line.slice(d.column - 1).match(/^@[A-Za-z_][A-Za-z_0-9]*/)?.[0];
+              if (options.ignoreClientDirectives.includes(directive)) continue;
+            }
             const loc = startOnly
               ? { line: d.line, column: d.column - 1 }
               : {
@@ -276,14 +233,8 @@ function computeLineStarts(text: string): number[] {
   return starts;
 }
 
-// Names of GraphQL spec validation rules upstream `@graphql-eslint` exposes
-// as configurable lint rules. We run the same checks inside the analyzer's
-// always-on validation pass, so configuring them is a no-op for us — but
-// users migrating from upstream's preset configs (or custom configs that
-// reference these names) shouldn't see "rule not found" errors. Each entry
-// becomes a no-op rule module so configs load cleanly. The underlying
-// validation diagnostics still fire as built-in errors regardless.
-const VALIDATION_RULE_STUBS = [
+const VALIDATION_RULES = new Set([
+  "validation",
   "executable-definitions",
   "fields-on-correct-type",
   "fragments-on-composite-type",
@@ -314,26 +265,7 @@ const VALIDATION_RULE_STUBS = [
   "value-literals-of-correct-type",
   "variables-are-input-types",
   "variables-in-allowed-position",
-];
-
-function makeStubRule(ruleName: string): Rule.RuleModule {
-  return {
-    meta: {
-      type: "problem",
-      docs: {
-        description:
-          `GraphQL spec validation rule (\`${ruleName}\`). Always-on inside the ` +
-          `analyzer's validation pass — this configurable shim is a no-op kept ` +
-          `for drop-in compatibility with @graphql-eslint preset configs.`,
-      },
-      schema: OPTIONS_SCHEMA,
-      messages: {},
-    },
-    create() {
-      return {};
-    },
-  };
-}
+]);
 
 export function buildRules(): Record<string, Rule.RuleModule> {
   const rules: Record<string, Rule.RuleModule> = {};
@@ -343,8 +275,8 @@ export function buildRules(): Record<string, Rule.RuleModule> {
     const kebabName = toKebabCase(rule.name);
     rules[kebabName] = makeRule(rule.name, rule.description);
   }
-  for (const stubName of VALIDATION_RULE_STUBS) {
-    rules[stubName] = makeStubRule(stubName);
+  for (const name of VALIDATION_RULES) {
+    rules[name] = makeRule(name, `Report GraphQL validation errors (${name})`);
   }
 
   return rules;

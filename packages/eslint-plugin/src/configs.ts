@@ -1,15 +1,9 @@
-// Flat-config presets — each one mirrors the contents of the corresponding
-// `@graphql-eslint/eslint-plugin` preset so a user can rename the plugin
-// scope and keep their preset reference unchanged. Spec-validation rules
-// referenced here resolve to no-op stubs (`STUB_RULES` in `rules.ts`); the
-// underlying check still runs as built-in validation. `naming-convention`
-// uses options upstream supplies for these presets — features still being
-// implemented on our side (PARITY_TODO item 3) silently degrade rather
-// than hard-fail.
-
+// Flat-config presets use the upstream rule names. The validation rule
+// also reports syntax errors and compiler errors with no named equivalent.
 type RuleEntry = string | [string, ...unknown[]];
 
 export const schemaRecommended: Record<string, RuleEntry> = {
+  "@graphql-analyzer/validation": "error",
   "@graphql-analyzer/description-style": "error",
   "@graphql-analyzer/known-argument-names": "error",
   "@graphql-analyzer/known-directives": "error",
@@ -106,6 +100,7 @@ export const schemaRelay: Record<string, RuleEntry> = {
 };
 
 export const operationsRecommended: Record<string, RuleEntry> = {
+  "@graphql-analyzer/validation": "error",
   "@graphql-analyzer/executable-definitions": "error",
   "@graphql-analyzer/fields-on-correct-type": "error",
   "@graphql-analyzer/fragments-on-composite-type": "error",

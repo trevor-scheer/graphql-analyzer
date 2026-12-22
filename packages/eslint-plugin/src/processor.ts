@@ -56,6 +56,13 @@ export const processor = {
       blocksMeta.delete(filePath);
       return [code];
     }
+    // A configured JS/TS host is already part of the analyzer project.
+    // Keep its identity and ranges so schema extensions, sibling fragments
+    // and duplicate names are checked without adding a second copy.
+    if (/\.[cm]?[jt]sx?$/i.test(filePath) && binding.hasProject(filePath)) {
+      blocksMeta.delete(filePath);
+      return [{ filename: "host.graphql", text: code }, code];
+    }
     let extracted: binding.JsExtractedBlock[];
     try {
       extracted = binding.extractGraphql(code, lang);

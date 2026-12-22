@@ -83,6 +83,7 @@ impl ProjectLintRule for UniqueNamesRuleImpl {
                         message,
                         self.name().to_string(),
                     )
+                    .with_message_id("unique-operation-name")
                     .with_help(
                         "Rename one of the operations so each operation has a unique name across the project",
                     );
@@ -138,6 +139,7 @@ impl ProjectLintRule for UniqueNamesRuleImpl {
                         message,
                         self.name().to_string(),
                     )
+                    .with_message_id("unique-fragment-name")
                     .with_help(
                         "Rename one of the fragments so each fragment has a unique name across the project",
                     );

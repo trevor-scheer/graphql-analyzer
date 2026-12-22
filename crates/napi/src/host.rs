@@ -161,8 +161,8 @@ impl NapiAnalysisHost {
         if self.scope == FileScope::Configured && kind.is_none() {
             return Vec::new();
         }
-        if self.scope == FileScope::Configured || kind.is_none() {
-            let language = Language::from_path(Path::new(path)).unwrap_or(Language::GraphQL);
+        let language = Language::from_path(Path::new(path)).unwrap_or(Language::GraphQL);
+        if self.scope == FileScope::Configured || kind.is_none() || language.requires_extraction() {
             project.host.add_file(
                 &file_path,
                 source,
