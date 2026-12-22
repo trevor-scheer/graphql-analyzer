@@ -176,18 +176,43 @@ pub fn parse(
     content: FileContent,
     metadata: FileMetadata,
 ) -> Parse {
-    let uri = metadata.uri(db);
-
     #[cfg(feature = "extract")]
     if metadata.language(db).requires_extraction() {
-        return extract_and_parse(db, &content.text(db), uri.as_str());
+        return extract_and_parse(db, &content.text(db), metadata.uri(db).as_str());
     }
     // When the extract feature is off (wasm), all files parse as raw GraphQL.
-    parse_graphql(&content.text(db), uri.as_str())
+    let ast = standalone_ast(db, content, metadata);
+    parse_graphql(&content.text(db), Arc::clone(&ast.document))
+}
+
+/// Apollo can recover a partial document even when parsing fails.
+pub struct StandaloneAst {
+    pub document: Arc<apollo_compiler::ast::Document>,
+    pub has_errors: bool,
+}
+
+/// Share the compiler AST with schema merging without forcing it to build a CST.
+/// Apollo's structural equality ignores locations, so even whitespace edits
+/// must invalidate consumers of the old source spans.
+#[salsa::tracked(returns(ref), no_eq)]
+pub fn standalone_ast(
+    db: &dyn GraphQLSyntaxDatabase,
+    content: FileContent,
+    metadata: FileMetadata,
+) -> StandaloneAst {
+    parse_ast(&content.text(db), metadata.uri(db).as_str())
+}
+
+fn parse_ast(content: &str, uri: &str) -> StandaloneAst {
+    let result = apollo_compiler::ast::Document::parse(content, uri);
+    StandaloneAst {
+        has_errors: result.is_err(),
+        document: Arc::new(result.unwrap_or_else(|errors| errors.partial)),
+    }
 }
 
 /// Parse pure GraphQL content into a single block at offset 0
-fn parse_graphql(content: &str, uri: &str) -> Parse {
+fn parse_graphql(content: &str, ast: Arc<apollo_compiler::ast::Document>) -> Parse {
     let parser = apollo_parser::Parser::new(content);
     let tree = parser.parse();
 
@@ -199,18 +224,11 @@ fn parse_graphql(content: &str, uri: &str) -> Parse {
         })
         .collect();
 
-    let ast = match apollo_compiler::ast::Document::parse(content, uri) {
-        Ok(doc) => doc,
-        // apollo-parser already reports syntax errors with correct byte offsets;
-        // apollo-compiler's parse errors are duplicates without usable positions
-        Err(with_errors) => with_errors.partial,
-    };
-
     // Create a single block representing the entire file at offset 0
     let block = ExtractedBlock {
         source: Arc::from(content),
         tree: Arc::new(tree),
-        ast: Arc::new(ast),
+        ast,
         offset: 0,
         line: 0,
         character: 0,
@@ -745,7 +763,7 @@ mod tests {
     #[test]
     fn test_parse_graphql() {
         let content = "type User { id: ID! }";
-        let parse = parse_graphql(content, "test.graphql");
+        let parse = parse_graphql(content, parse_ast(content, "test.graphql").document);
 
         assert!(!parse.has_errors());
         assert_eq!(parse.document_count(), 1);
@@ -759,7 +777,7 @@ mod tests {
     #[test]
     fn test_parse_graphql_with_error() {
         let content = "type User {";
-        let parse = parse_graphql(content, "test.graphql");
+        let parse = parse_graphql(content, parse_ast(content, "test.graphql").document);
 
         assert!(parse.has_errors());
     }
@@ -1107,7 +1125,7 @@ mod tests {
     #[test]
     fn test_documents_iterator_pure_graphql() {
         let content = "type User { id: ID! }\ntype Post { id: ID! }";
-        let parse = parse_graphql(content, "test.graphql");
+        let parse = parse_graphql(content, parse_ast(content, "test.graphql").document);
 
         let docs: Vec<_> = parse.documents().collect();
         assert_eq!(docs.len(), 1);
@@ -1166,7 +1184,7 @@ mod tests {
     #[test]
     fn test_documents_iterator_single_block() {
         let content = "type User { id: ID! }";
-        let parse = parse_graphql(content, "test.graphql");
+        let parse = parse_graphql(content, parse_ast(content, "test.graphql").document);
 
         assert_eq!(parse.document_count(), 1);
         assert!(!parse.is_empty());

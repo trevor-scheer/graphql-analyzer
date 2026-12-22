@@ -712,6 +712,36 @@ fn test_merged_schema_invalid_syntax() {
         result.schema.is_some(),
         "Expected partial schema even when schema has parse errors"
     );
+    assert!(!result.diagnostics_by_file["schema.graphql"].is_empty());
+}
+
+#[test]
+fn merged_schema_locations_follow_whitespace_edits() {
+    use salsa::Setter;
+
+    let mut db = TestDatabase::default();
+    let id = FileId::new(0);
+    let source = "type Query { field: Missing }";
+    let content = FileContent::new(&db, Arc::from(source));
+    let metadata = FileMetadata::new(
+        &db,
+        id,
+        FileUri::new("schema.graphql"),
+        Language::GraphQL,
+        DocumentKind::Schema,
+    );
+    let files = create_project_files(&mut db, &[(id, content, metadata)], &[]);
+    let error_line = |db: &TestDatabase| {
+        merged_schema_with_diagnostics(db, files).diagnostics_by_file["schema.graphql"][0]
+            .range
+            .start
+            .line
+    };
+    assert_eq!(error_line(&db), 0);
+    content
+        .set_text(&mut db)
+        .to(Arc::from(format!("\n{source}")));
+    assert_eq!(error_line(&db), 1);
 }
 
 #[test]
