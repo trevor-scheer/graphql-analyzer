@@ -11,6 +11,7 @@ type FileState = {
   overrides: Record<string, { severity: string; options?: unknown }>;
   validationRules: Set<string>;
   diagnostics?: binding.JsDiagnostic[];
+  lineStarts?: number[];
 };
 
 const files = new WeakMap<object, FileState>();
@@ -150,19 +151,23 @@ function makeRule(analyzerRuleName: string, description: string): Rule.RuleModul
           file.overrides.uniqueNames = { severity: "warn" };
         }
       } else {
-        file.overrides[analyzerRuleName] = { severity: "warn", options: normalizeRegExps(options) };
+        file.overrides[analyzerRuleName] = {
+          severity: "warn",
+          ...(options !== undefined && { options: normalizeRegExps(options) }),
+        };
       }
       return {
         Program() {
-          const path = context.filename.endsWith("_host.graphql")
-            ? context.physicalFilename
-            : context.filename;
-          file.diagnostics ??= binding.lintFile(path, sourceCode.text, file.overrides);
-          // Most diagnostics have no edits. Build the offset table only when
-          // ESLint requests a fix or suggestion, and share it across reports.
-          let lineStarts: number[] | undefined;
+          if (!file.diagnostics) {
+            // A caller can reuse this SourceCode in another Linter.verify().
+            files.delete(sourceCode);
+            const path = context.filename.endsWith("_host.graphql")
+              ? context.physicalFilename
+              : context.filename;
+            file.diagnostics = binding.lintFile(path, sourceCode.text, file.overrides);
+          }
           const buildFixer = (jsFix: binding.JsFix) => (fixer: Rule.RuleFixer) => {
-            const starts = (lineStarts ??= computeLineStarts(sourceCode.text));
+            const starts = (file.lineStarts ??= computeLineStarts(sourceCode.text));
             const edits = jsFix.edits.map((e) => ({
               range: [
                 starts[e.rangeStartLine - 1] + (e.rangeStartColumn - 1),
