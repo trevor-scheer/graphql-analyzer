@@ -299,9 +299,23 @@ reject these URL-based child packages when `blockExoticSubdeps` is enabled.
 ```markdown
 ## Summary
 
-- **Motivation** Users have to look up field names while writing queries. Field completion suggests valid fields as they type.
-- **Context** The editor already requests completions through LSP. Fixes #45.
-- **Changes** Implemented the `completion` handler in graphql-lsp, added schema-based suggestions with type information in graphql-ide, and covered multi-file schemas in integration tests.
+### Motivation
+
+Writing a query currently requires looking up field names in the schema. Field completion lets users see which fields are available as they type.
+
+### Context
+
+The editor already requests completions over LSP, so this only requires changes on the server.
+
+### Changes
+
+- Handle `textDocument/completion` in `graphql-lsp`.
+- Suggest fields and their return types based on the parent type in `graphql-ide`.
+- Cover multi-file schemas in integration tests.
+
+## Related Issues
+
+Fixes #45
 ```
 
 ### Review Process

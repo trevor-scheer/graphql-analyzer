@@ -115,7 +115,7 @@ git log main..HEAD --oneline
 
 ## PR Description
 
-Use [the PR template](../../../.github/PULL_REQUEST_TEMPLATE.md) as the source of truth for the PR body. Replace the prompts with details about the change. Omit Context when unnecessary.
+Use [the PR template](../../../.github/PULL_REQUEST_TEMPLATE.md) as the source of truth for the PR body. Keep the Markdown headings and omit Context or Related Issues when they don't apply.
 
 ### What NOT to Include
 
@@ -131,7 +131,7 @@ These are enforced by CI and mentioning them adds zero value.
 ## Creating the PR
 
 1. Read `.github/PULL_REQUEST_TEMPLATE.md` to get the current template structure
-2. Fill in the summary bullets
+2. Fill in the relevant sections using the HTML comments as guidance
 3. Use `gh pr create` with the filled-in body:
 
 ```bash
