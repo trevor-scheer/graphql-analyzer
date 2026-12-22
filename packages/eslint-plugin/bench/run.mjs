@@ -13,6 +13,7 @@ const { values } = parseArgs({
     sizes: { type: "string" },
     schema: { type: "string" },
     profile: { type: "string" },
+    "native-profile": { type: "string" },
     operations: { type: "string", default: "20" },
     runs: { type: "string" },
     embedded: { type: "boolean" },
@@ -31,12 +32,17 @@ function positiveInteger(value) {
 if (values.schema && (values.sizes || values.embedded)) {
   throw new Error("--schema lints a standalone SDL file. Omit --sizes and --embedded.");
 }
-if (values.profile && (values.json || values.runs)) {
-  throw new Error("--profile runs once per plugin. Omit --json and --runs.");
+const nativeDirectory = values["native-profile"];
+if (nativeDirectory && values.profile) {
+  throw new Error("Run --native-profile and --profile separately.");
+}
+const profiling = nativeDirectory || values.profile;
+if (profiling && (values.json || values.runs)) {
+  throw new Error("Profiling runs once per plugin. Omit --json and --runs.");
 }
 const sizes = values.schema
   ? [null]
-  : (values.sizes ?? "10,100,1000").split(",").map(positiveInteger);
+  : (values.sizes ?? (nativeDirectory ? "1000" : "10,100,1000")).split(",").map(positiveInteger);
 const operations = positiveInteger(values.operations);
 const runs = positiveInteger(values.runs ?? "5");
 const require = createRequire(import.meta.url);
@@ -59,14 +65,14 @@ if (embedded) {
   environment.oxlintPlugin = require("../../oxlint-plugin/package.json").version;
 }
 
-function runSample(cwd, scope, workload, nodeArgs = []) {
-  if (embedded) return { sample: embedded.runEmbedded(cwd, scope, operations, nodeArgs) };
+function runSample(cwd, scope, workload, nodeArgs = [], env = {}) {
+  if (embedded) return { sample: embedded.runEmbedded(cwd, scope, operations, nodeArgs, env) };
   const output = execFileSync(
     process.execPath,
     [...nodeArgs, worker, scope, workload, String(operations)],
     {
       cwd,
-      env: { ...process.env, NODE_ENV: "production" },
+      env: { ...process.env, ...env, NODE_ENV: "production" },
       encoding: "utf8",
       stdio: ["ignore", "pipe", "inherit"],
     },
@@ -104,7 +110,7 @@ function median(numbers) {
 const results = [];
 if (!values.json) {
   console.log(environment);
-  if (!values.profile) console.log(`Medians of ${runs} runs per plugin`);
+  if (!profiling) console.log(`Medians of ${runs} runs per plugin`);
 }
 const workloads = values.schema
   ? ["local-schema"]
@@ -127,11 +133,17 @@ for (const size of sizes) {
         writeOperations(cwd, size, operations, values.embedded);
       }
       if (embedded) embedded.configureOxlint(cwd);
-      if (values.profile) {
+      if (profiling) {
         const { profile } = await import("./profile.mjs");
+        const { profileNative } = await import("./native-profile.mjs");
         for (const scope of scopes) {
           const name = [scope.replace("@", ""), workload, size].filter(Boolean).join("-");
-          profile(values.profile, name, (args) => runSample(cwd, scope, workload, args));
+          if (nativeDirectory) {
+            if (scope === "@graphql-eslint") continue;
+            profileNative(nativeDirectory, name, (env) => runSample(cwd, scope, workload, [], env));
+          } else {
+            profile(values.profile, name, (args) => runSample(cwd, scope, workload, args));
+          }
         }
         continue;
       }
@@ -148,7 +160,7 @@ for (const size of sizes) {
         }
       }
     }
-    if (!values.json && !values.profile) {
+    if (!values.json && !profiling) {
       const label = values.schema ?? `${size} record types, ${operations} operations`;
       console.log(`\n${label} (${schemaBytes} bytes)`);
       console.table(rows);
