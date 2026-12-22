@@ -237,11 +237,11 @@ fn is_builtin_uri(uri: &str) -> bool {
 ///
 /// When a resolved schema is configured, this returns types from the resolved
 /// schema plus builtins. Otherwise it delegates to `source_schema_types`.
-#[salsa::tracked(returns(ref))]
+#[salsa::tracked(returns(deref))]
 pub fn schema_types(
     db: &dyn GraphQLHirDatabase,
     project_files: graphql_base_db::ProjectFiles,
-) -> TypeDefMap {
+) -> Arc<TypeDefMap> {
     if has_resolved_schema(db, project_files) {
         // Collect builtin file IDs from the source schema list
         let source_ids = project_files.schema_file_ids(db).ids(db);
@@ -257,22 +257,29 @@ pub fn schema_types(
             .collect();
         combined.extend(resolved_ids.iter().copied());
 
-        build_type_map(db, project_files, &combined)
+        Arc::new(build_type_map(db, project_files, &combined))
     } else {
-        source_schema_types(db, project_files).clone()
+        Arc::clone(source_type_map(db, project_files))
     }
 }
 
 /// Get all types from the source schema files (always uses `schema_file_ids`).
 ///
 /// Used for navigation (goto-definition, hover) which should prefer source files.
-#[salsa::tracked(returns(ref))]
 pub fn source_schema_types(
     db: &dyn GraphQLHirDatabase,
     project_files: graphql_base_db::ProjectFiles,
-) -> TypeDefMap {
+) -> &TypeDefMap {
+    source_type_map(db, project_files)
+}
+
+#[salsa::tracked(returns(ref))]
+fn source_type_map(
+    db: &dyn GraphQLHirDatabase,
+    project_files: graphql_base_db::ProjectFiles,
+) -> Arc<TypeDefMap> {
     let schema_ids = project_files.schema_file_ids(db).ids(db);
-    build_type_map(db, project_files, &schema_ids)
+    Arc::new(build_type_map(db, project_files, &schema_ids))
 }
 
 /// Shared logic for building a type definition map from a set of file IDs.
@@ -360,11 +367,11 @@ fn build_type_map(
 ///
 /// When a resolved schema is configured, uses resolved schema + builtins.
 /// Otherwise delegates to `source_schema_directives`.
-#[salsa::tracked(returns(ref))]
+#[salsa::tracked(returns(deref))]
 pub fn schema_directives(
     db: &dyn GraphQLHirDatabase,
     project_files: graphql_base_db::ProjectFiles,
-) -> DirectiveDefMap {
+) -> Arc<DirectiveDefMap> {
     if has_resolved_schema(db, project_files) {
         let source_ids = project_files.schema_file_ids(db).ids(db);
         let resolved_ids = project_files.resolved_schema_file_ids(db).ids(db);
@@ -379,20 +386,27 @@ pub fn schema_directives(
             .collect();
         combined.extend(resolved_ids.iter().copied());
 
-        build_directive_map(db, project_files, &combined)
+        Arc::new(build_directive_map(db, project_files, &combined))
     } else {
-        source_schema_directives(db, project_files).clone()
+        Arc::clone(source_directive_map(db, project_files))
     }
 }
 
 /// Get directive definitions from source schema files only.
-#[salsa::tracked(returns(ref))]
 pub fn source_schema_directives(
     db: &dyn GraphQLHirDatabase,
     project_files: graphql_base_db::ProjectFiles,
-) -> DirectiveDefMap {
+) -> &DirectiveDefMap {
+    source_directive_map(db, project_files)
+}
+
+#[salsa::tracked(returns(ref))]
+fn source_directive_map(
+    db: &dyn GraphQLHirDatabase,
+    project_files: graphql_base_db::ProjectFiles,
+) -> Arc<DirectiveDefMap> {
     let schema_ids = project_files.schema_file_ids(db).ids(db);
-    build_directive_map(db, project_files, &schema_ids)
+    Arc::new(build_directive_map(db, project_files, &schema_ids))
 }
 
 /// Shared logic for building a directive definition map from a set of file IDs.

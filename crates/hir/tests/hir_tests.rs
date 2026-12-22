@@ -22,6 +22,56 @@ fn test_schema_types_empty() {
 }
 
 #[test]
+fn schema_maps_are_shared_until_a_resolved_schema_is_configured() {
+    use graphql_hir::{schema_directives, source_schema_directives, source_schema_types};
+    use graphql_test_utils::{file_content, file_metadata};
+
+    let mut db = TestDatabase::default();
+    let schema = |id, uri, text| {
+        (
+            FileId::new(id),
+            file_content(&db, text),
+            file_metadata(&db, id, uri, Language::GraphQL, DocumentKind::Schema),
+        )
+    };
+    let source = schema(
+        0,
+        "source.graphql",
+        "type Source { name: String } directive @raw on FIELD",
+    );
+    let resolved = schema(
+        1,
+        "resolved.graphql",
+        "type Resolved { id: ID! } directive @built on FIELD",
+    );
+    let files = create_project_files(&mut db, &[source, resolved], &[]);
+    files
+        .schema_file_ids(&db)
+        .set_ids(&mut db)
+        .to(Arc::new(vec![source.0]));
+
+    assert!(std::ptr::eq(
+        schema_types(&db, files),
+        source_schema_types(&db, files)
+    ));
+    assert!(std::ptr::eq(
+        schema_directives(&db, files),
+        source_schema_directives(&db, files)
+    ));
+
+    files
+        .resolved_schema_file_ids(&db)
+        .set_ids(&mut db)
+        .to(Arc::new(vec![resolved.0]));
+    assert!(schema_types(&db, files).contains_key("Resolved"));
+    assert!(!schema_types(&db, files).contains_key("Source"));
+    assert!(source_schema_types(&db, files).contains_key("Source"));
+    assert!(schema_directives(&db, files).contains_key("built"));
+    assert!(!schema_directives(&db, files).contains_key("raw"));
+    assert!(source_schema_directives(&db, files).contains_key("raw"));
+}
+
+#[test]
 fn test_file_structure_basic() {
     let db = TestDatabase::default();
     let file_id = FileId::new(0);
