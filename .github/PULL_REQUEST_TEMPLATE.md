@@ -1,33 +1,17 @@
 ## Summary
 
-<!-- Brief description of what this PR does and why -->
+### Motivation
 
-## Changes
+<!-- Explain the problem and how this PR solves it. -->
 
-<!-- Bullet list of key changes -->
+### Context
 
--
+<!-- Add relevant background or explain other approaches you considered. Remove this section if it doesn't apply. -->
 
-## Manual Testing Plan
+### Changes
 
-<!--
-Steps for manually verifying these changes.
-
-Examples:
-- Run `cargo build` and open VSCode to verify hover works on type references
-- Execute `graphql lint --project frontend` and confirm new rule triggers
-- Open a .ts file with embedded GraphQL and verify diagnostics appear
-
-Leave empty or write "N/A" if no manual testing is needed.
-
-IMPORTANT: Do NOT mention automated test results, clippy results, or CI status
-anywhere in the PR description. Statements like "all tests passing" or "clippy
-clean" are unnecessary - CI enforces these automatically and they add no value.
-This section is ONLY for manual verification steps that reviewers can follow.
--->
-
--
+<!-- Summarize the changes reviewers should look for in the diff. -->
 
 ## Related Issues
 
-<!-- Link to related issues if any (e.g., Fixes #123, Closes #456) -->
+<!-- Link relevant issues (e.g., Fixes #123 or Refs #456). Remove this section if there are none. -->
