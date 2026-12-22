@@ -245,9 +245,10 @@ in ESLint 10), files and GraphQL config. Each sample runs in a fresh Node
 process with `NODE_ENV=production` and ESLint's result cache off. The runner
 discards one round per workload and size to warm the filesystem, rotates
 which plugin runs first, then reports medians of five runs per plugin.
-It rejects differing preset settings, missing files or anything except the
-expected single diagnostic per file (`require-deprecation-reason` on the
-schema and `no-deprecated` on each query).
+The analyzer also enables its own `validation` rule for compiler errors
+without a named rule. The runner checks that all shared preset settings
+match and that each generated file produces exactly one diagnostic
+(`require-deprecation-reason` on the schema and `no-deprecated` on each query).
 
 | Metric    | What it measures                                                                      |
 | --------- | ------------------------------------------------------------------------------------- |
@@ -258,7 +259,7 @@ schema and `no-deprecated` on each query).
 
 Oxlint skips standalone GraphQL files. Use `--embedded` to compare all three
 plugins on the same queries embedded in JavaScript `gql` templates. Both
-ESLint plugins use their own processors and the same recommended rules. Oxlint
+ESLint plugins use their own processors and recommended presets. Oxlint
 uses the corresponding lint rules with the same options and its single
 `validation` rule for spec checks. Each CLI must report exactly one
 `no-deprecated` error per file.
@@ -274,6 +275,34 @@ a fresh lint run with the recommended presets. The analyzer handles
 some spec rules internally, so matching settings and diagnostics do not
 imply identical internal checks. Results don't measure incremental editor
 updates or the cost of reporting hundreds of diagnostics in a single file.
+
+#### Profiling a lint run
+
+Use `--profile <directory>` to run each plugin once and write an interactive
+HTML flame graph and a raw Node `.cpuprofile` per workload. Use separate
+directories to keep before and after profiles. Run timings separately since
+sampling affects performance.
+
+```bash
+pnpm bench:eslint --sizes 1000 --profile target/profiles/standalone
+pnpm bench:eslint --embedded --sizes 1000 --profile target/profiles/embedded
+
+# Time or profile a local, self-contained SDL file
+pnpm bench:eslint --schema path/to/schema.graphql
+pnpm bench:eslint --schema path/to/schema.graphql --profile target/profiles/local
+```
+
+`--schema` copies only the SDL file into a temporary project and runs the
+recommended schema rules. Check diagnostic counts before comparing times.
+Unlike generated fixtures, real schemas can yield different counts. For
+example, a large number of fixes can make range conversion expensive.
+
+Open an HTML file locally. Frame width shows the share of samples in the
+function and its callees. Hover for details or click to zoom. The table
+ranks functions by samples spent in the function itself. Node profiles the
+main JavaScript thread. Time in the Rust addon can appear under the calling
+JavaScript function, and native worker threads are outside this view.
+Profiles can include local file paths.
 
 ### Rust
 

@@ -30,7 +30,6 @@ ${types.join("\n\n")}
 `;
   writeFileSync(join(directory, "schema.graphql"), schema);
   writeFileSync(join(directory, ".graphqlrc.yaml"), "schema: schema.graphql\n");
-  return Buffer.byteLength(schema);
 }
 
 export function writeOperations(directory, size, count, embedded) {

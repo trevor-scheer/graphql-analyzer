@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { relative } from "node:path";
 
 const [, , scope, workload, operationCount] = process.argv;
-const schema = workload === "schema";
+const custom = workload === "local-schema";
+const schema = custom || workload === "schema";
 const cpuStart = process.cpuUsage();
 const start = performance.now();
 const { ESLint } = await import("eslint-v9");
@@ -12,7 +13,7 @@ const { default: module } =
     ? await import("../dist/index.js")
     : await import("@graphql-eslint/eslint-plugin");
 const plugin = module.default ?? module;
-const { rules } = plugin.configs[`flat/${workload}-recommended`];
+const { rules } = plugin.configs[`flat/${schema ? "schema" : "operations"}-recommended`];
 const eslint = new ESLint({
   overrideConfigFile: true,
   overrideConfig: {
@@ -29,7 +30,7 @@ const end = performance.now();
 const { user, system } = process.cpuUsage(cpuStart);
 const { maxRSS } = process.resourceUsage();
 
-// Each target has exactly one deliberate violation. In particular, no-deprecated
+// Each generated target has exactly one deliberate violation. In particular, no-deprecated
 // can only fire if the operation was checked against the project schema.
 const expected = schema
   ? ["schema.graphql"]
@@ -40,6 +41,12 @@ assert.deepEqual(
   expected.sort(),
 );
 for (const { filePath, messages } of results) {
+  if (custom) {
+    for (const message of messages) {
+      assert.ok(!message.fatal && message.ruleId, message.message);
+    }
+    continue;
+  }
   assert.deepEqual(
     messages.map((m) => m.ruleId),
     [`${scope}/${rule}`],
@@ -53,6 +60,7 @@ console.log(
       Object.entries(rules).map(([key, value]) => [key.slice(scope.length + 1), value]),
     ),
     sample: {
+      ...(custom && { diagnostics: results[0].messages.length }),
       wallMs: end - start,
       lintMs: end - lintStart,
       cpuMs: (user + system) / 1000,
