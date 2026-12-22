@@ -1,6 +1,6 @@
 use crate::{Diagnostic, DiagnosticRange, GraphQLAnalysisDatabase, Position, Severity};
 use apollo_compiler::diagnostic::ToCliReport;
-use apollo_compiler::parser::{Parser, SourceOffset};
+use apollo_compiler::parser::{FileId, Parser};
 use apollo_compiler::validation::DiagnosticList;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -17,27 +17,34 @@ pub struct MergedSchemaResult {
     pub diagnostics_by_file: DiagnosticsByFile,
 }
 
-/// Convert apollo-compiler diagnostics to our diagnostic format, grouped by file URI.
-///
-/// When parsing TS/JS files, we use `Parser::source_offset()` to bake the line/column
-/// offset into the parser. This means apollo-compiler diagnostics already have correct
-/// positions in the original file, so no manual offset adjustment is needed here.
-fn collect_apollo_diagnostics(errors: &DiagnosticList) -> HashMap<Arc<str>, Vec<Diagnostic>> {
+// A single host file can contribute several blocks with the same URI.
+// Each AST has its own Apollo file ID, so retain its exact host offset.
+type EmbeddedSources = HashMap<FileId, (Arc<graphql_syntax::LineIndex>, usize)>;
+
+fn collect_apollo_diagnostics(
+    errors: &DiagnosticList,
+    embedded: &EmbeddedSources,
+) -> HashMap<Arc<str>, Vec<Diagnostic>> {
     let mut diagnostics_by_file: HashMap<Arc<str>, Vec<Diagnostic>> = HashMap::new();
 
     for apollo_diag in errors.iter() {
-        let Some(file_uri) = apollo_diag.error.location().and_then(|location| {
-            let file_id = location.file_id();
-            apollo_diag
-                .sources
-                .get(&file_id)
-                .map(|source_file| Arc::from(source_file.path().to_string_lossy().to_string()))
-        }) else {
+        let Some(location) = apollo_diag.error.location() else {
             tracing::debug!(error = %apollo_diag.error, "Schema merge error without file location");
             continue;
         };
+        let Some(source) = apollo_diag.sources.get(&location.file_id()) else {
+            continue;
+        };
+        let file_uri = Arc::from(source.path().to_string_lossy().to_string());
 
-        let range = if let Some(loc_range) = apollo_diag.line_column_range() {
+        let range = if let Some((index, offset)) = embedded.get(&location.file_id()) {
+            DiagnosticRange::from_block_offsets(
+                index,
+                *offset,
+                location.offset(),
+                location.end_offset(),
+            )
+        } else if let Some(loc_range) = apollo_diag.line_column_range() {
             DiagnosticRange {
                 start: Position {
                     line: loc_range.start.line.saturating_sub(1) as u32,
@@ -150,6 +157,7 @@ fn build_merged_schema(
 
     let mut builder = apollo_compiler::schema::SchemaBuilder::new().adopt_orphan_extensions();
 
+    let mut embedded = EmbeddedSources::new();
     for file_id in schema_ids {
         let Some((content, metadata)) = graphql_base_db::file_lookup(db, project_files, *file_id)
         else {
@@ -160,13 +168,14 @@ fn build_merged_schema(
         if metadata.requires_extraction(db) {
             let parse = graphql_syntax::parse(db, content, metadata);
 
+            let index = graphql_syntax::line_index(db, content);
             for doc in parse.documents() {
-                tracing::debug!(uri = ?uri, line_offset = doc.line_offset, column_offset = doc.column_offset, "Adding extracted schema document to merge");
-                let mut parser = Parser::new().source_offset(SourceOffset {
-                    line: doc.line_offset as usize + 1,
-                    column: doc.column_offset as usize + 1,
-                });
-                parser.parse_into_schema_builder(doc.source, uri.as_str(), &mut builder);
+                for &id in doc.ast.sources.keys() {
+                    embedded.insert(id, (Arc::clone(&index), doc.byte_offset));
+                }
+                // Syntax errors already come from the original parse. Reusing
+                // its AST keeps locations in the same coordinate space as lint.
+                builder = builder.add_ast(doc.ast);
             }
         } else {
             let text = content.text(db);
@@ -206,7 +215,8 @@ fn build_merged_schema(
                     for apollo_diag in with_errors.errors.iter() {
                         tracing::debug!(error = %apollo_diag.error, "Schema validation error");
                     }
-                    let diagnostics_by_file = collect_apollo_diagnostics(&with_errors.errors);
+                    let diagnostics_by_file =
+                        collect_apollo_diagnostics(&with_errors.errors, &embedded);
                     MergedSchemaResult {
                         schema: Some(Arc::new(with_errors.partial)),
                         diagnostics_by_file: Arc::new(diagnostics_by_file),
@@ -222,7 +232,7 @@ fn build_merged_schema(
             for apollo_diag in with_errors.errors.iter() {
                 tracing::debug!(error = %apollo_diag.error, "Schema build error");
             }
-            let diagnostics_by_file = collect_apollo_diagnostics(&with_errors.errors);
+            let diagnostics_by_file = collect_apollo_diagnostics(&with_errors.errors, &embedded);
             MergedSchemaResult {
                 schema: Some(Arc::new(with_errors.partial)),
                 diagnostics_by_file: Arc::new(diagnostics_by_file),

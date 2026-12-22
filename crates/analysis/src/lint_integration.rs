@@ -645,7 +645,7 @@ fn convert_lint_diagnostics(
                 for edit in &f.edits {
                     edits.push(crate::TextEdit {
                         range: range(edit.offset_range.start, edit.offset_range.end),
-                        new_text: edit.new_text.clone(),
+                        new_text: file_index.host_replacement(ld.span.byte_offset, &edit.new_text),
                     });
                 }
                 crate::CodeFix {

@@ -2609,6 +2609,57 @@ fn test_embedded_lint_and_edits_use_host_columns() {
 }
 
 #[test]
+fn escaped_backticks_keep_validation_and_edits_on_host_tokens() {
+    let source = r#"/* GraphQL */ `query Q { hello(arg: "\`x\`") missing hello hello }`;"#;
+    let diagnostics = embedded_diagnostics(source);
+    assert!(
+        !diagnostics.iter().any(|d| d.source.as_ref() == "syntax"),
+        "{diagnostics:?}"
+    );
+    let invalid = diagnostics
+        .iter()
+        .find(|d| d.message.contains("missing"))
+        .unwrap();
+    assert_eq!(
+        invalid.range.start.character as usize,
+        source.find("missing").unwrap()
+    );
+    let redundant = diagnostics
+        .iter()
+        .find(|d| d.code.as_deref() == Some("redundantFields"))
+        .unwrap();
+    let edit = &redundant.fix.as_ref().unwrap().edits[0];
+    let range = edit.range.start.character as usize..edit.range.end.character as usize;
+    assert_eq!(&source[range], "hello");
+}
+
+#[test]
+fn escaped_backticks_in_schema_descriptions_preserve_error_columns() {
+    let mut db = TestDatabase::default();
+    let source = r#"const schema = gql`"A \`field\`" type Query { hello: Missing }`;"#;
+    let id = FileId::new(0);
+    let content = FileContent::new(&db, Arc::from(source));
+    let metadata = FileMetadata::new(
+        &db,
+        id,
+        FileUri::new("file:///schema.ts"),
+        Language::TypeScript,
+        DocumentKind::Schema,
+    );
+    let files = create_project_files(&mut db, &[(id, content, metadata)], &[]);
+    let diagnostics = file_diagnostics(&db, content, metadata, Some(files));
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    assert!(
+        diagnostics[0].message.contains("Missing"),
+        "{diagnostics:?}"
+    );
+    assert_eq!(
+        diagnostics[0].range.start.character as usize,
+        source.find("Missing").unwrap()
+    );
+}
+
+#[test]
 fn test_embedded_validation_adjusts_columns_only_on_the_first_line() {
     use graphql_analysis::{DiagnosticRange, Position};
 

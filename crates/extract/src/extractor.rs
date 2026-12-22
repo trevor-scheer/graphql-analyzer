@@ -640,7 +640,13 @@ impl<'a> GraphQLVisitor<'a> {
             return None;
         };
         let start = quasi.span.lo.0 as usize - 1;
-        Some(self.literal(start, quasi.raw.to_string(), tag_name))
+        // Measure the host range before decoding the template delimiter.
+        // Other backslashes belong to the GraphQL parser.
+        let mut block = self.literal(start, quasi.raw.to_string(), tag_name);
+        if block.source.contains("\\`") {
+            block.source = block.source.replace("\\`", "`");
+        }
+        Some(block)
     }
 
     fn literal(&self, start: usize, source: String, tag_name: Option<String>) -> ExtractedGraphQL {
@@ -1106,6 +1112,28 @@ graphql(/* GraphQL */ `{ c }`); /* GraphQL */ `{ d }`;
                 assert_eq!(&source[start..start + block.location.length], expected);
             }
             assert_eq!(blocks[2].tag_name.as_deref(), Some("graphql"));
+        }
+
+        #[test]
+        fn escaped_backticks_preserve_the_host_range() {
+            let source = r#"const schema = gql`"A \`field\`" type Query { hello: String }`;"#;
+            let blocks = extract_from_source(
+                source,
+                Language::TypeScript,
+                &ExtractConfig::default(),
+                "schema.ts",
+            )
+            .unwrap();
+
+            let block = &blocks[0];
+            assert_eq!(block.source, r#""A `field`" type Query { hello: String }"#);
+            let start = block.location.offset;
+            let end = start + block.location.length;
+            assert_eq!(
+                &source[start..end],
+                r#""A \`field\`" type Query { hello: String }"#
+            );
+            assert_eq!(block.location.range.end, position_from_offset(source, end));
         }
 
         #[test]

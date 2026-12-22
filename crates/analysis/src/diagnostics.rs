@@ -180,7 +180,7 @@ impl DiagnosticRange {
         end: usize,
     ) -> Self {
         let position = |offset| {
-            let (line, column) = file_index.line_col(block_offset + offset);
+            let (line, column) = file_index.line_col(file_index.host_offset(block_offset, offset));
             Position::new(line as u32, column as u32)
         };
         Self::new(position(start), position(end))
