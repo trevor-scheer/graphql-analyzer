@@ -299,21 +299,9 @@ reject these URL-based child packages when `blockExoticSubdeps` is enabled.
 ```markdown
 ## Summary
 
-Adds completion support for field selections in queries.
-
-## Changes
-
-- Implemented `completion` LSP method in graphql-lsp
-- Added schema-based field suggestions in graphql-ide
-- Includes type information in completion items
-
-## Testing
-
-- Added unit tests for completion logic
-- Added integration test with multi-file schema
-- Manually tested in VSCode extension
-
-Fixes #45
+- **Motivation** Users have to look up field names while writing queries. Field completion suggests valid fields as they type.
+- **Context** The editor already requests completions through LSP. Fixes #45.
+- **Changes** Implemented the `completion` handler in graphql-lsp, added schema-based suggestions with type information in graphql-ide, and covered multi-file schemas in integration tests.
 ```
 
 ### Review Process

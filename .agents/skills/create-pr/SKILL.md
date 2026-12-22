@@ -115,17 +115,7 @@ git log main..HEAD --oneline
 
 ## PR Description
 
-**Read the PR template** from `.github/PULL_REQUEST_TEMPLATE.md` and fill in each section based on the changes being made. The template is the single source of truth for PR structure.
-
-### Section Guidelines
-
-**Summary:** 1-3 bullet points explaining what changed and why
-
-**Changes:** Specific list of changes made
-
-**Manual Testing Plan:** Steps a reviewer can follow to manually verify. Write "N/A" if no manual testing needed.
-
-**Related Issues:** Link issues with `Fixes #123` or `Closes #456`. Leave empty if none.
+Use [the PR template](../../../.github/PULL_REQUEST_TEMPLATE.md) as the source of truth for the PR body. Replace the prompts with details about the change. Omit Context when unnecessary.
 
 ### What NOT to Include
 
@@ -141,7 +131,7 @@ These are enforced by CI and mentioning them adds zero value.
 ## Creating the PR
 
 1. Read `.github/PULL_REQUEST_TEMPLATE.md` to get the current template structure
-2. Fill in each section based on the changes
+2. Fill in the summary bullets
 3. Use `gh pr create` with the filled-in body:
 
 ```bash

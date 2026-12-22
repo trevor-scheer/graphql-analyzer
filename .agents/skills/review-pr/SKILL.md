@@ -70,9 +70,7 @@ gh pr diff <number> --repo trevor-scheer/graphql-analyzer
 ## PR Description Checklist
 
 - [ ] Title is clear and descriptive (no emoji)
-- [ ] Summary explains what changed and why
-- [ ] Changes section lists specific modifications
-- [ ] Manual testing plan has actionable steps
+- [ ] Summary follows the [PR template](../../../.github/PULL_REQUEST_TEMPLATE.md) and explains the problem, solution, and specific changes
 - [ ] **NO mention of CI status** (tests passing, clippy clean)
 
 ## Bug Fix PRs
