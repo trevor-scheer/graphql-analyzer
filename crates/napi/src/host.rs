@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use parking_lot::Mutex;
 
@@ -13,6 +13,8 @@ use graphql_ide::{AnalysisHost, DocumentKind, FilePath, Language};
 struct ProjectState {
     config: graphql_config::ProjectConfig,
     host: AnalysisHost,
+    base_lint_config: Arc<graphql_linter::LintConfig>,
+    active_overrides: HashMap<String, graphql_linter::LintRuleConfig>,
     /// Keep the original document kind when a host supplies updated JS/TS text.
     known_files: HashMap<PathBuf, DocumentKind>,
 }
@@ -53,11 +55,7 @@ impl NapiAnalysisHost {
     }
 
     pub fn init_from_config(&mut self, config_path: &Path) -> anyhow::Result<()> {
-        // Reset host state so a second init for a *different* config doesn't
-        // leave the prior project's schema/documents resident. The JS adapter
-        // calls `init` once per resolved config path, so monorepos with
-        // multiple configs (and parity tests that spin up many throwaway
-        // projects in a single process) need each init to start fresh.
+        // ESLint reinitializes this host when switching configs in a monorepo.
         self.projects.clear();
 
         let config = graphql_config::load_config(config_path)?;
@@ -115,6 +113,8 @@ impl NapiAnalysisHost {
 
             self.projects.push(ProjectState {
                 config: project.clone(),
+                base_lint_config: host.lint_config(),
+                active_overrides: HashMap::new(),
                 host,
                 known_files,
             });
@@ -171,31 +171,19 @@ impl NapiAnalysisHost {
             );
         }
 
-        // Apply per-call rule overrides on top of the persistent config for
-        // the duration of this lint call, then restore. ESLint passes per-
-        // rule options through `rules: { rule: [severity, options] }` and
-        // the shim forwards them here so they take precedence over whatever
-        // `.graphqlrc.yaml` provided. Restoration keeps subsequent calls
-        // (and other consumers of the same host) on the persistent config.
-        let restore = if let Some(overrides) = overrides.filter(|m| !m.is_empty()) {
-            let original = project.host.lint_config();
-            let merged = (*original).clone().with_overrides(overrides);
-            project.host.set_lint_config(merged);
-            Some(original)
-        } else {
-            None
-        };
-
-        let diagnostics = {
-            let snapshot = project.host.snapshot();
-            snapshot.all_diagnostics_for_file(&file_path)
-        };
-
-        if let Some(original) = restore {
-            project.host.set_lint_config((*original).clone());
+        // Setting a Salsa input invalidates lint queries. Adjacent files
+        // usually share the same options, so only update on a change. Always
+        // merge against the project config, including when overrides go away.
+        let overrides = overrides.unwrap_or_default();
+        if overrides != project.active_overrides {
+            let config = (*project.base_lint_config)
+                .clone()
+                .with_overrides(overrides.clone());
+            project.host.set_lint_config(config);
+            project.active_overrides = overrides;
         }
 
-        diagnostics
+        project.host.snapshot().all_diagnostics_for_file(&file_path)
     }
 
     /// Only virtual documents may fall back to the sole project when no

@@ -570,9 +570,7 @@ impl AnalysisHost {
 
     /// Read the currently-installed lint configuration.
     ///
-    /// Used by callers (e.g. the napi binding) that swap in a per-call
-    /// override on top of the persistent config and need to restore the
-    /// original afterwards.
+    /// Callers can keep this snapshot as the base for per-call rule overrides.
     #[must_use]
     pub fn lint_config(&self) -> Arc<graphql_linter::LintConfig> {
         self.db.lint_config_input.map_or_else(
