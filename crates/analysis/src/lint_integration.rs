@@ -453,6 +453,24 @@ pub fn project_lint_diagnostics_with_fixes(
     diagnostics_by_file
 }
 
+// Each enabled rule filters its own diagnostics. Share the file scans across
+// rules, but keep embedded directives relative to their individual blocks.
+#[salsa::tracked(returns(ref))]
+fn file_ignore_directives(
+    db: &dyn GraphQLAnalysisDatabase,
+    content: FileContent,
+) -> Vec<graphql_linter::ignore::IgnoreDirective> {
+    graphql_linter::ignore::parse_ignore_directives(&content.text(db))
+}
+
+#[salsa::tracked(returns(ref), no_eq)]
+fn file_eslint_suppressions(
+    db: &dyn GraphQLAnalysisDatabase,
+    content: FileContent,
+) -> graphql_linter::eslint_disable::Suppressions {
+    graphql_linter::eslint_disable::Suppressions::from_source(&content.text(db))
+}
+
 /// Produce diagnostics for unused `# graphql-analyzer-ignore` comments.
 ///
 /// Collects all raw lint diagnostics (before filtering) to determine which
@@ -464,13 +482,11 @@ fn unused_ignore_diagnostics(
     metadata: FileMetadata,
     project_files: ProjectFiles,
 ) -> Vec<Diagnostic> {
-    let file_text = content.text(db);
-    let file_line_index = graphql_syntax::line_index(db, content);
-    let file_ignores = graphql_linter::ignore::parse_ignore_directives(&file_text);
-
+    let file_ignores = file_ignore_directives(db, content);
     if file_ignores.is_empty() {
         return Vec::new();
     }
+    let file_line_index = graphql_syntax::line_index(db, content);
 
     // Collect all raw lint diagnostics to determine what each ignore could match
     let lint_config = db.lint_config();
@@ -512,7 +528,7 @@ fn unused_ignore_diagnostics(
         .map(|(line, rule)| (*line, rule.as_str()))
         .collect();
 
-    let unused = graphql_linter::ignore::find_unused_rules(&file_ignores, &diag_refs);
+    let unused = graphql_linter::ignore::find_unused_rules(file_ignores, &diag_refs);
 
     unused
         .into_iter()
@@ -587,10 +603,12 @@ fn filter_suppressed_diagnostics(
     content: FileContent,
     diagnostics: Vec<graphql_linter::LintDiagnostic>,
 ) -> Vec<graphql_linter::LintDiagnostic> {
-    let file_text = content.text(db);
+    if diagnostics.is_empty() {
+        return diagnostics;
+    }
     let file_line_index = graphql_syntax::line_index(db, content);
-    let file_ignores = graphql_linter::ignore::parse_ignore_directives(&file_text);
-    let file_suppressions = graphql_linter::eslint_disable::Suppressions::from_source(&file_text);
+    let file_ignores = file_ignore_directives(db, content);
+    let file_suppressions = file_eslint_suppressions(db, content);
 
     diagnostics
         .into_iter()
@@ -605,7 +623,7 @@ fn filter_suppressed_diagnostics(
                     && !block_suppressions.is_suppressed(&ld.rule, sl as u32 + 1)
             } else {
                 let (sl, _) = file_line_index.line_col(ld.span.start);
-                !graphql_linter::ignore::is_suppressed(&file_ignores, sl, &ld.rule)
+                !graphql_linter::ignore::is_suppressed(file_ignores, sl, &ld.rule)
                     && !file_suppressions.is_suppressed(&ld.rule, sl as u32 + 1)
             }
         })

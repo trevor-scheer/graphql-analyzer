@@ -2697,6 +2697,38 @@ fn lint_test_file(db: &LintTestDatabase, source: &str) -> Vec<graphql_analysis::
 }
 
 #[test]
+fn suppression_directives_follow_edits_to_the_same_file() {
+    use salsa::Setter;
+
+    let mut db = LintTestDatabase::default();
+    let id = FileId::new(0);
+    let content = FileContent::new(&db, Arc::from(""));
+    let metadata = FileMetadata::new(
+        &db,
+        id,
+        FileUri::new("test.graphql"),
+        Language::GraphQL,
+        DocumentKind::Executable,
+    );
+    let files = create_project_files(&mut db, &[], &[(id, content, metadata)]);
+    for (comment, suppressed) in [
+        ("# graphql-analyzer-ignore", true),
+        ("# ordinary comment", false),
+        ("# eslint-disable-next-line", true),
+        ("", false),
+    ] {
+        content
+            .set_text(&mut db)
+            .to(Arc::from(format!("{comment}\nquery {{ user {{ id }} }}")));
+        let diagnostics = lint_integration::lint_file(&db, content, metadata, Some(files));
+        let reported = diagnostics
+            .iter()
+            .any(|d| d.code.as_deref() == Some("noAnonymousOperations"));
+        assert_eq!(reported, !suppressed, "{comment}");
+    }
+}
+
+#[test]
 fn test_ignore_comment_suppresses_all_rules() {
     let db = LintTestDatabase::default();
 
