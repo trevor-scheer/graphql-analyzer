@@ -205,6 +205,7 @@ test("checks extension members at their original template locations", (t) => {
     "getThree",
   ]);
 });
+
 test("configures known directives without losing or duplicating other validation errors", (t) => {
   const root = project(
     t,
@@ -226,6 +227,70 @@ test("configures known directives without losing or duplicating other validation
     [
       ["graphql-analyzer(known-directives)", "@unexpected", "warning"],
       ["graphql-analyzer(validation)", "missing", "error"],
+    ],
+  );
+});
+
+test("checks a split schema and sibling fragments with GraphQL ESLint migration options", (t) => {
+  const root = project(
+    t,
+    {
+      ".graphqlrc.yml": `schema: server/**/*.graphql.ts
+documents: client/**/*.{ts,tsx}
+extensions:
+  graphql-analyzer:
+    extractConfig:
+      modules: [{ name: graphql-modules, identifier: gql }]
+      globalGqlIdentifierName: false
+`,
+      "server/base.graphql.ts": `import { gql } from "graphql-modules";
+        export const schema = gql\`
+          interface Charge { id: ID! }
+          type Card implements Charge { id: ID! text: String }
+          type Query { "Health" ping: Boolean }
+        \`;`,
+      "server/charges.graphql.ts": `import { gql } from "graphql-modules";
+        export const schema = gql\`
+          extend type Query {
+            "Look up a \\\`charge\\\`"
+            charge: Charge
+            missingDescription: Summary
+          }
+          "Totals"
+          # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- aggregate
+          type Summary { count: Int }
+        \`;`,
+      "client/charges.ts":
+        "export const query = /* GraphQL */ `query Charges { charge { ...Details missingField } }`;",
+      "client/details.tsx":
+        "export const fragment = /* GraphQL */ `fragment Details on Charge { id ... on Card { text } }`;",
+    },
+    { "graphql-analyzer/validation": "error" },
+    [
+      {
+        files: ["server/**/*.graphql.ts"],
+        rules: {
+          "graphql-analyzer/description-style": ["error", { style: "inline" }],
+          "graphql-analyzer/require-description": ["error", { rootField: true }],
+          "graphql-analyzer/strict-id-in-types": "error",
+        },
+      },
+      {
+        files: ["client/**/*.{ts,tsx}"],
+        rules: {
+          "graphql-analyzer/require-selections": "error",
+          "graphql-analyzer/unique-names": "error",
+        },
+      },
+    ],
+  );
+  assert.deepEqual(
+    lint(root, "server", "client")
+      .map((d) => [d.filename.replaceAll("\\", "/"), d.code, d.token])
+      .sort(),
+    [
+      ["client/charges.ts", "graphql-analyzer(validation)", "missingField"],
+      ["server/charges.graphql.ts", "graphql-analyzer(require-description)", "missingDescription"],
     ],
   );
 });
