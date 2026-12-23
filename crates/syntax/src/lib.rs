@@ -449,7 +449,15 @@ pub fn validate_content_matches_kind(
     let ast = parser
         .parse_ast(content, "virtual.graphql")
         .unwrap_or_else(|e| e.partial);
+    validate_ast_matches_kind(&ast, expected)
+}
 
+/// Check the definitions Apollo recovered, even for a partially parsed document.
+#[must_use]
+pub fn validate_ast_matches_kind(
+    ast: &apollo_compiler::ast::Document,
+    expected: DocumentKind,
+) -> Option<ContentMismatch> {
     match expected {
         DocumentKind::Schema => {
             // Check for executable definitions (operations, fragments)
