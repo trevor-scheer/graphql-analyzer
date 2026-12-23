@@ -35,6 +35,7 @@ discover skills automatically, read the linked instructions directly.
 | Implement an IDE feature         | [add-ide-feature](.agents/skills/add-ide-feature/SKILL.md)     |
 | Troubleshoot the language server | [debug-lsp](.agents/skills/debug-lsp/SKILL.md)                 |
 | Write tests                      | [testing-patterns](.agents/skills/testing-patterns/SKILL.md)   |
+| Verify analysis performance      | [verify-perf](.agents/skills/verify-perf/SKILL.md)             |
 | Review test organization         | [audit-tests](.agents/skills/audit-tests/SKILL.md)             |
 | Open a pull request              | [create-pr](.agents/skills/create-pr/SKILL.md)                 |
 | Review a pull request            | [review-pr](.agents/skills/review-pr/SKILL.md)                 |
