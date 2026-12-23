@@ -215,6 +215,97 @@ The tests run against the same Vite dev server as `xtask web --dev`.
 
 ## Benchmarking
 
+### ESLint and Oxlint plugins
+
+Run these commands from the repository root with Node, pnpm and Rust installed.
+
+```bash
+pnpm install --frozen-lockfile
+pnpm bench:eslint
+pnpm bench:eslint --embedded
+
+# Quick check or custom comparison
+pnpm bench:eslint --sizes 10,100 --operations 5 --runs 1
+pnpm --silent bench:eslint --sizes 50,500,5000 --runs 7 --json > results.json
+```
+
+The command builds the local native addon in release mode and the TypeScript
+plugin before measuring. The [runner](packages/eslint-plugin/bench/run.mjs)
+generates temporary projects with **10, 100 and 1,000** record types plus
+`Query` by default. Each type has six fields including a link to another
+record. The runner measures two workloads separately.
+
+- **Schema** lints a single SDL file with `flat/schema-recommended`.
+- **Operations** lints 20 query files against that schema with
+  `flat/operations-recommended`. The file count and query shape stay fixed
+  across sizes. Each query selects a deprecated field and a nested record.
+
+Both plugins use the same ESLint 9 build (upstream still uses APIs removed
+in ESLint 10), files and GraphQL config. Each sample runs in a fresh Node
+process with `NODE_ENV=production` and ESLint's result cache off. The runner
+discards one round per workload and size to warm the filesystem, rotates
+which plugin runs first, then reports medians of five runs per plugin.
+The analyzer also enables its own `validation` rule for compiler errors
+without a named rule. The runner checks that all shared preset settings
+match and that each generated file produces exactly one diagnostic
+(`require-deprecation-reason` on the schema and `no-deprecated` on each query).
+
+| Metric    | What it measures                                                                      |
+| --------- | ------------------------------------------------------------------------------------- |
+| `wallMs`  | Elapsed time from importing ESLint and the plugin through completion of `lintFiles`   |
+| `lintMs`  | Time spent in `lintFiles` alone, including project loading                            |
+| `cpuMs`   | Process user and system CPU time over the `wallMs` interval, including native threads |
+| `peakMiB` | Peak resident memory of the whole process, including Node and native allocations      |
+
+Oxlint skips standalone GraphQL files. Use `--embedded` to compare all three
+plugins on the same queries embedded in JavaScript `gql` templates. Both
+ESLint plugins use their own processors and recommended presets. Oxlint
+uses the corresponding lint rules with the same options and its single
+`validation` rule for spec checks. Each CLI must report exactly one
+`no-deprecated` error per file.
+
+In this mode `wallMs` covers the entire CLI invocation, including Node
+startup and JSON formatting. CPU and peak RSS cover the CLI process.
+Compare within each mode since the CLI timings include more work than the
+ESLint API timings. Only the API mode reports `lintMs`.
+
+Use `--json` for raw samples, medians, the Git revision and environment
+details. Compare on the same idle machine. These synthetic projects measure
+a fresh lint run with the recommended presets. The analyzer handles
+some spec rules internally, so matching settings and diagnostics do not
+imply identical internal checks. Results don't measure incremental editor
+updates or the cost of reporting hundreds of diagnostics in a single file.
+
+#### Profiling a lint run
+
+Use `--profile <directory>` to run each plugin once and write an interactive
+HTML flame graph and a raw Node `.cpuprofile` per workload. Use separate
+directories to keep before and after profiles. Run timings separately since
+sampling affects performance.
+
+```bash
+pnpm bench:eslint --sizes 1000 --profile target/profiles/standalone
+pnpm bench:eslint --embedded --sizes 1000 --profile target/profiles/embedded
+
+# Time or profile a local, self-contained SDL file
+pnpm bench:eslint --schema path/to/schema.graphql
+pnpm bench:eslint --schema path/to/schema.graphql --profile target/profiles/local
+```
+
+`--schema` copies only the SDL file into a temporary project and runs the
+recommended schema rules. Check diagnostic counts before comparing times.
+Unlike generated fixtures, real schemas can yield different counts. For
+example, a large number of fixes can make range conversion expensive.
+
+Open an HTML file locally. Frame width shows the share of samples in the
+function and its callees. Hover for details or click to zoom. The table
+ranks functions by samples spent in the function itself. Node profiles the
+main JavaScript thread. Time in the Rust addon can appear under the calling
+JavaScript function, and native worker threads are outside this view.
+Profiles can include local file paths.
+
+### Rust
+
 ```bash
 # Run all benchmarks
 cargo bench
