@@ -211,35 +211,26 @@ impl AnalysisHost {
         config: &graphql_config::ProjectConfig,
         base_dir: &std::path::Path,
     ) -> anyhow::Result<SchemaLoadResult> {
-        self.load_schema_files(
-            config,
-            base_dir,
-            #[cfg(feature = "extract")]
-            true,
-        )
+        self.load_schema_files(config, base_dir, false)
     }
 
     /// Keep all schema templates under the host URI. Linter plugins refresh
     /// the complete file on each visit, so registering separate virtual files
-    /// would leave duplicate definitions in the project.
+    /// would leave duplicate definitions in the project. Plugins do not report
+    /// configuration mismatches, so this leaves `content_errors` empty.
     pub fn load_schema_hosts(
         &mut self,
         config: &graphql_config::ProjectConfig,
         base_dir: &std::path::Path,
     ) -> anyhow::Result<SchemaLoadResult> {
-        self.load_schema_files(
-            config,
-            base_dir,
-            #[cfg(feature = "extract")]
-            false,
-        )
+        self.load_schema_files(config, base_dir, true)
     }
 
     fn load_schema_files(
         &mut self,
         config: &graphql_config::ProjectConfig,
         base_dir: &std::path::Path,
-        #[cfg(feature = "extract")] split_blocks: bool,
+        for_linter: bool,
     ) -> anyhow::Result<SchemaLoadResult> {
         const SCHEMA_BUILTINS: &str = include_str!("schema_builtins.graphql");
         const APOLLO_CLIENT_BUILTINS: &str = include_str!("apollo_client_builtins.graphql");
@@ -338,25 +329,19 @@ impl AnalysisHost {
                                                 &file_uri,
                                             ) {
                                                 Ok(blocks) => {
-                                                    // Validate all blocks for executable definitions
-                                                    let all_sources: String = blocks
-                                                        .iter()
-                                                        .map(|b| b.source.as_str())
-                                                        .collect::<Vec<_>>()
-                                                        .join("\n");
-                                                    if let Some(mismatch) = graphql_syntax::validate_content_matches_kind(
-                                                        &all_sources,
-                                                        DocumentKind::Schema,
-                                                    ) {
-                                                        let definitions = match mismatch {
-                                                            graphql_syntax::ContentMismatch::ExpectedSchemaFoundExecutable { definitions } => definitions,
-                                                            graphql_syntax::ContentMismatch::ExpectedExecutableFoundSchema { .. } => Vec::new(),
-                                                        };
-                                                        content_errors.push(SchemaContentError {
-                                                            pattern: pattern.clone(),
-                                                            file_path: entry.clone(),
-                                                            unexpected_definitions: definitions,
-                                                        });
+                                                    if !for_linter {
+                                                        let all_sources = blocks
+                                                            .iter()
+                                                            .map(|b| b.source.as_str())
+                                                            .collect::<Vec<_>>()
+                                                            .join("\n");
+                                                        content_errors.extend(
+                                                            schema_content_error(
+                                                                &all_sources,
+                                                                &pattern,
+                                                                &entry,
+                                                            ),
+                                                        );
                                                     }
 
                                                     if blocks.is_empty() {
@@ -366,7 +351,7 @@ impl AnalysisHost {
                                                         );
                                                         continue;
                                                     }
-                                                    if !split_blocks || blocks.len() == 1 {
+                                                    if for_linter || blocks.len() == 1 {
                                                         self.add_file(
                                                             &FilePath::new(file_uri.clone()),
                                                             &content,
@@ -442,23 +427,10 @@ impl AnalysisHost {
                                         continue;
                                     }
 
-                                    // Pure GraphQL file - validate and add
-                                    // Check for executable definitions (operations/fragments)
-                                    if let Some(mismatch) =
-                                        graphql_syntax::validate_content_matches_kind(
-                                            &content,
-                                            DocumentKind::Schema,
-                                        )
-                                    {
-                                        let definitions = match mismatch {
-                                            graphql_syntax::ContentMismatch::ExpectedSchemaFoundExecutable { definitions } => definitions,
-                                            graphql_syntax::ContentMismatch::ExpectedExecutableFoundSchema { .. } => Vec::new(),
-                                        };
-                                        content_errors.push(SchemaContentError {
-                                            pattern: pattern.clone(),
-                                            file_path: entry.clone(),
-                                            unexpected_definitions: definitions,
-                                        });
+                                    if !for_linter {
+                                        content_errors.extend(schema_content_error(
+                                            &content, &pattern, &entry,
+                                        ));
                                     }
 
                                     self.add_file(
@@ -818,4 +790,21 @@ impl Default for AnalysisHost {
     fn default() -> Self {
         Self::new()
     }
+}
+
+fn schema_content_error(
+    content: &str,
+    pattern: &str,
+    path: &std::path::Path,
+) -> Option<SchemaContentError> {
+    let graphql_syntax::ContentMismatch::ExpectedSchemaFoundExecutable { definitions } =
+        graphql_syntax::validate_content_matches_kind(content, DocumentKind::Schema)?
+    else {
+        return None;
+    };
+    Some(SchemaContentError {
+        pattern: pattern.to_owned(),
+        file_path: path.to_owned(),
+        unexpected_definitions: definitions,
+    })
 }

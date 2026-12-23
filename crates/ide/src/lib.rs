@@ -3645,6 +3645,37 @@ export const GET_POKEMON = gql`
         use super::*;
         use std::io::Write;
 
+        #[test]
+        fn skipping_content_checks_still_loads_and_validates_schemas() -> anyhow::Result<()> {
+            let dir = tempfile::tempdir()?;
+            let path = dir.path().join("schema.graphql");
+            std::fs::write(&path, "type Query { field: Missing }\nquery Foo { field }")?;
+            let config = graphql_config::ProjectConfig::new(
+                graphql_config::SchemaConfig::Path("schema.graphql".into()),
+                None,
+                None,
+                None,
+                None,
+            );
+            let mut checked = AnalysisHost::new();
+            let normal = checked.load_schemas_from_config(&config, dir.path())?;
+            assert_eq!(normal.content_errors[0].unexpected_definitions, ["Foo"]);
+
+            let mut host = AnalysisHost::new();
+            let loaded = host.load_schema_hosts(&config, dir.path())?;
+            assert!(loaded.content_errors.is_empty());
+            assert_eq!(loaded.loaded_paths, normal.loaded_paths);
+            assert!(!loaded.has_no_user_schema());
+            let file = FilePath::new(path_to_file_uri(&path));
+            let diagnostics = host.snapshot().all_diagnostics_for_file(&file);
+            assert!(!diagnostics.is_empty());
+            assert_eq!(
+                diagnostics,
+                checked.snapshot().all_diagnostics_for_file(&file)
+            );
+            Ok(())
+        }
+
         #[cfg(feature = "extract")]
         #[test]
         fn test_load_typescript_schema() {
