@@ -493,8 +493,9 @@ pub fn run_server() {
 
     main_loop::run(&connection, &mut state);
 
-    // Drop the state before joining IO threads to close channels
+    // The stdio writer waits for both senders to close.
     drop(state);
+    drop(connection);
     io_threads.join().expect("io threads");
 }
 

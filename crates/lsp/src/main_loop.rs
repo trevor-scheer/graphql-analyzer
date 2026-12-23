@@ -1,5 +1,5 @@
 #[cfg(feature = "native")]
-use crossbeam_channel::select;
+use crossbeam_channel::Select;
 use lsp_server::{Connection, Message, Notification, Request};
 
 use crate::dispatch::{NotificationDispatcher, RequestDispatcher};
@@ -49,11 +49,12 @@ pub fn tick(connection: &Connection, state: &mut GlobalState) -> ControlFlow {
 #[cfg(feature = "native")]
 pub fn run(connection: &Connection, state: &mut GlobalState) {
     loop {
-        select! {
-            recv(connection.receiver) -> _ => {}
-            recv(state.task_receiver) -> _ => {}
-            recv(state.introspection_result_receiver) -> _ => {}
-        }
+        let mut events = Select::new();
+        events.recv(&connection.receiver);
+        events.recv(&state.task_receiver);
+        events.recv(&state.introspection_result_receiver);
+        events.ready();
+
         if matches!(tick(connection, state), ControlFlow::Shutdown) {
             return;
         }
@@ -239,5 +240,36 @@ fn handle_introspection_result(
                 },
             );
         }
+    }
+}
+
+#[cfg(all(test, feature = "native"))]
+mod tests {
+    use super::*;
+    use lsp_types::request::Request as _;
+
+    #[test]
+    fn responds_to_the_request_that_wakes_the_loop() {
+        let (server, client) = Connection::memory();
+        let mut state = GlobalState::new(
+            server.sender.clone(),
+            Box::new(crate::global_state::InlineDispatcher),
+            crossbeam_channel::unbounded().0,
+            crossbeam_channel::never(),
+        );
+        let ping = Request::new(1.into(), PingRequest::METHOD.to_owned(), ());
+        assert!(client.sender.send(ping.into()).is_ok());
+        drop(client.sender);
+
+        run(&server, &mut state);
+
+        let reply = client.receiver.try_recv();
+        let Ok(Message::Response(response)) = reply else {
+            panic!("expected a ping response, got {reply:?}");
+        };
+        assert_eq!(response.id, 1.into());
+        assert!(response
+            .result
+            .is_some_and(|result| result["timestamp"].is_u64()));
     }
 }
