@@ -304,6 +304,31 @@ main JavaScript thread. Time in the Rust addon can appear under the calling
 JavaScript function, and native worker threads are outside this view.
 Profiles can include local file paths.
 
+#### Profiling native initialization and linting
+
+On Linux, install gperftools (`libprofiler.so.0` and `google-pprof`) and
+binutils. On Ubuntu these are in `google-perftools` and `binutils`. Use the
+local release build with its symbol table intact. No kernel perf access is
+needed.
+
+```bash
+pnpm bench:eslint --native-profile target/native --sizes 1000
+pnpm bench:eslint --native-profile target/native --schema path/to/schema.graphql
+pnpm bench:eslint --native-profile target/native --embedded --sizes 1000
+```
+
+The runner preloads the CPU sampler only in the lint process. It profiles
+our ESLint plugin and, for embedded queries, our Oxlint plugin. Open the
+`-native.html` graph and click `init_from_config` or `lint_file` to zoom.
+Widths count samples under those Rust host calls. The graph excludes Node
+startup, calls outside those stacks and work on other threads without
+either frame. Very short phases can be missed. Try a larger schema if
+there are too few samples.
+
+Keep the `.folded` stacks for other flamegraph tools. The raw `.prof` file
+requires the same Node and addon binaries for symbolization. Use separate
+output directories for each revision. Measure timings without profiling.
+
 ### Rust
 
 ```bash

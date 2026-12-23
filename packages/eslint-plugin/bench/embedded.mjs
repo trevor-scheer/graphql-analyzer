@@ -27,7 +27,7 @@ export function configureOxlint(cwd) {
   );
 }
 
-export function runEmbedded(cwd, scope, operations, nodeArgs = []) {
+export function runEmbedded(cwd, scope, operations, nodeArgs = [], env = {}) {
   const isOxlint = scope === "oxlint";
   const cli = isOxlint ? [oxlint] : [eslint, "--config", config];
   const start = performance.now();
@@ -36,7 +36,7 @@ export function runEmbedded(cwd, scope, operations, nodeArgs = []) {
     [...nodeArgs, "--import", usage, ...cli, "-f", "json", "operations"],
     {
       cwd,
-      env: { ...process.env, NODE_ENV: "production", BENCH_PLUGIN: scope },
+      env: { ...process.env, ...env, NODE_ENV: "production", BENCH_PLUGIN: scope },
       encoding: "utf8",
       maxBuffer: 32 * 1024 * 1024,
       stdio: ["ignore", "pipe", "pipe", "pipe"],
