@@ -1,5 +1,5 @@
 #[cfg(feature = "native")]
-use crossbeam_channel::select;
+use crossbeam_channel::Select;
 use lsp_server::{Connection, Message, Notification, Request};
 
 use crate::dispatch::{NotificationDispatcher, RequestDispatcher};
@@ -49,11 +49,12 @@ pub fn tick(connection: &Connection, state: &mut GlobalState) -> ControlFlow {
 #[cfg(feature = "native")]
 pub fn run(connection: &Connection, state: &mut GlobalState) {
     loop {
-        select! {
-            recv(connection.receiver) -> _ => {}
-            recv(state.task_receiver) -> _ => {}
-            recv(state.introspection_result_receiver) -> _ => {}
-        }
+        let mut events = Select::new();
+        events.recv(&connection.receiver);
+        events.recv(&state.task_receiver);
+        events.recv(&state.introspection_result_receiver);
+        events.ready();
+
         if matches!(tick(connection, state), ControlFlow::Shutdown) {
             return;
         }
