@@ -2,6 +2,12 @@
 
 All notable changes to the GraphQL LSP will be documented in this file.
 
+## 0.2.8 (2026-12-23)
+
+### Fixes
+
+- Handle isolated language server requests and exit cleanly on shutdown ([#1187](https://github.com/trevor-scheer/graphql-analyzer/pull/1187))
+
 ## 0.2.7 (2026-12-23)
 
 ### Fixes
