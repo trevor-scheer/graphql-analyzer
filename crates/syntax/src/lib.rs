@@ -185,6 +185,41 @@ pub fn parse(
     parse_graphql(&content.text(db), Arc::clone(&ast.document))
 }
 
+/// A compiler AST and its position in the host file.
+pub struct AstDocument {
+    pub ast: Arc<apollo_compiler::ast::Document>,
+    pub line_offset: u32,
+    pub byte_offset: usize,
+    pub source: Option<Arc<str>>,
+}
+
+/// Iterate over compiler ASTs without building a CST for standalone GraphQL.
+pub fn ast_documents(
+    db: &dyn GraphQLSyntaxDatabase,
+    content: FileContent,
+    metadata: FileMetadata,
+) -> impl Iterator<Item = AstDocument> {
+    let (standalone, blocks) = if metadata.requires_extraction(db) {
+        (None, parse(db, content, metadata).blocks)
+    } else {
+        let doc = AstDocument {
+            ast: Arc::clone(&standalone_ast(db, content, metadata).document),
+            line_offset: 0,
+            byte_offset: 0,
+            source: None,
+        };
+        (Some(doc), Vec::new())
+    };
+    standalone
+        .into_iter()
+        .chain(blocks.into_iter().map(|block| AstDocument {
+            ast: block.ast,
+            line_offset: block.line,
+            byte_offset: block.offset,
+            source: (block.offset > 0).then_some(block.source),
+        }))
+}
+
 /// Apollo can recover a partial document even when parsing fails.
 pub struct StandaloneAst {
     pub document: Arc<apollo_compiler::ast::Document>,

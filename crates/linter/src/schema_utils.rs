@@ -80,10 +80,7 @@ pub fn extract_root_type_names(
             continue;
         };
 
-        let parse = graphql_syntax::parse(db, content, metadata);
-
-        // Look for schema definition in all documents
-        for doc in parse.documents() {
+        for doc in graphql_syntax::ast_documents(db, content, metadata) {
             for definition in &doc.ast.definitions {
                 if let apollo_compiler::ast::Definition::SchemaDefinition(schema_def) = definition {
                     return extract_from_schema_definition(schema_def);
