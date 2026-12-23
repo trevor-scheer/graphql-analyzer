@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use salsa::Setter;
 
-use graphql_base_db::{DocumentKind, Language};
+use graphql_base_db::{DocumentKind, FileContent, FileMetadata, Language};
 
 /// Global counter for snapshot IDs to track creation and drop in logs.
 static SNAPSHOT_ID: AtomicU64 = AtomicU64::new(1);
@@ -83,13 +83,24 @@ impl AnalysisHost {
         language: Language,
         document_kind: DocumentKind,
     ) -> bool {
-        let (_, _, _, is_new) =
+        let (_, _, is_new) = self.register_file(path, content, language, document_kind);
+        is_new
+    }
+
+    fn register_file(
+        &mut self,
+        path: &FilePath,
+        content: &str,
+        language: Language,
+        document_kind: DocumentKind,
+    ) -> (FileContent, FileMetadata, bool) {
+        let (_, file, metadata, is_new) =
             self.registry
                 .add_file(&mut self.db, path, content, language, document_kind);
         if is_new {
             self.sync_project_files();
         }
-        is_new
+        (file, metadata, is_new)
     }
 
     /// Batch-add pre-discovered files to the host.
@@ -173,12 +184,7 @@ impl AnalysisHost {
         language: Language,
         document_kind: DocumentKind,
     ) -> (bool, Analysis) {
-        let (_, _, _, is_new) =
-            self.registry
-                .add_file(&mut self.db, path, content, language, document_kind);
-        if is_new {
-            self.sync_project_files();
-        }
+        let is_new = self.add_file(path, content, language, document_kind);
         (is_new, self.snapshot())
     }
 
@@ -335,11 +341,13 @@ impl AnalysisHost {
                                                             .map(|b| b.source.as_str())
                                                             .collect::<Vec<_>>()
                                                             .join("\n");
+                                                        let mismatch = graphql_syntax::validate_content_matches_kind(
+                                                            &all_sources,
+                                                            DocumentKind::Schema,
+                                                        );
                                                         content_errors.extend(
                                                             schema_content_error(
-                                                                &all_sources,
-                                                                &pattern,
-                                                                &entry,
+                                                                mismatch, &pattern, &entry,
                                                             ),
                                                         );
                                                     }
@@ -427,18 +435,24 @@ impl AnalysisHost {
                                         continue;
                                     }
 
-                                    if !for_linter {
-                                        content_errors.extend(schema_content_error(
-                                            &content, &pattern, &entry,
-                                        ));
-                                    }
-
-                                    self.add_file(
+                                    let (file, metadata, _) = self.register_file(
                                         &FilePath::new(file_uri),
                                         &content,
                                         Language::GraphQL,
                                         DocumentKind::Schema,
                                     );
+                                    if !for_linter {
+                                        let ast = graphql_syntax::standalone_ast(
+                                            &self.db, file, metadata,
+                                        );
+                                        let mismatch = graphql_syntax::validate_ast_matches_kind(
+                                            &ast.document,
+                                            DocumentKind::Schema,
+                                        );
+                                        content_errors.extend(schema_content_error(
+                                            mismatch, &pattern, &entry,
+                                        ));
+                                    }
                                     loaded_paths.push(entry.clone());
                                     count += 1;
                                 }
@@ -793,12 +807,11 @@ impl Default for AnalysisHost {
 }
 
 fn schema_content_error(
-    content: &str,
+    mismatch: Option<graphql_syntax::ContentMismatch>,
     pattern: &str,
     path: &std::path::Path,
 ) -> Option<SchemaContentError> {
-    let graphql_syntax::ContentMismatch::ExpectedSchemaFoundExecutable { definitions } =
-        graphql_syntax::validate_content_matches_kind(content, DocumentKind::Schema)?
+    let graphql_syntax::ContentMismatch::ExpectedSchemaFoundExecutable { definitions } = mismatch?
     else {
         return None;
     };
