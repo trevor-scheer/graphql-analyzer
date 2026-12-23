@@ -56,6 +56,13 @@ for (const { filePath, messages } of results) {
 
 console.log(
   JSON.stringify({
+    ...(process.argv[5] === "--verify" && {
+      diagnostics: results
+        .flatMap(({ filePath, messages }) =>
+          messages.map((message) => [relative(process.cwd(), filePath), message]),
+        )
+        .sort(([a], [b]) => a.localeCompare(b)),
+    }),
     rules: Object.fromEntries(
       Object.entries(rules).map(([key, value]) => [key.slice(scope.length + 1), value]),
     ),
