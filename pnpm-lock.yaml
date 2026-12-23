@@ -68,19 +68,19 @@ importers:
         version: 3.11.1(@emnapi/core@2.0.0-beta.3)(@emnapi/runtime@2.0.0-beta.3)(@types/node@24.19.4)(emnapi@1.11.1)
     optionalDependencies:
       '@graphql-analyzer/core-darwin-arm64':
-        specifier: 0.1.4
+        specifier: 0.1.5
         version: link:npm/darwin-arm64
       '@graphql-analyzer/core-darwin-x64':
-        specifier: 0.1.4
+        specifier: 0.1.5
         version: link:npm/darwin-x64
       '@graphql-analyzer/core-linux-arm64-gnu':
-        specifier: 0.1.4
+        specifier: 0.1.5
         version: link:npm/linux-arm64-gnu
       '@graphql-analyzer/core-linux-x64-gnu':
-        specifier: 0.1.4
+        specifier: 0.1.5
         version: link:npm/linux-x64-gnu
       '@graphql-analyzer/core-win32-x64-msvc':
-        specifier: 0.1.4
+        specifier: 0.1.5
         version: link:npm/win32-x64-msvc
 
   packages/core/npm/darwin-arm64: {}
@@ -96,7 +96,7 @@ importers:
   packages/eslint-plugin:
     dependencies:
       '@graphql-analyzer/core':
-        specifier: 0.1.4
+        specifier: 0.1.5
         version: link:../core
     devDependencies:
       '@graphql-eslint/eslint-plugin':
@@ -118,7 +118,7 @@ importers:
   packages/oxlint-plugin:
     dependencies:
       '@graphql-analyzer/core':
-        specifier: 0.1.4
+        specifier: 0.1.5
         version: link:../core
     devDependencies:
       oxlint:
