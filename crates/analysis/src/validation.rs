@@ -172,9 +172,12 @@ fn collect_referenced_fragments_transitive(
 ) -> std::collections::HashSet<String> {
     use std::collections::{HashSet, VecDeque};
 
-    let spreads_index = graphql_hir::fragment_spreads_index(db, project_files);
-
     let mut all_referenced = collect_referenced_fragments_from_tree(tree);
+    if all_referenced.is_empty() {
+        return all_referenced;
+    }
+
+    let spreads_index = graphql_hir::fragment_spreads_index(db, project_files);
     let mut to_process: VecDeque<String> = all_referenced.iter().cloned().collect();
     let mut processed = HashSet::new();
 
