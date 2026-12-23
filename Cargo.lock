@@ -1263,7 +1263,7 @@ dependencies = [
 
 [[package]]
 name = "graphql-analyzer-napi"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "anyhow",
  "graphql-config",
@@ -1294,7 +1294,7 @@ dependencies = [
 
 [[package]]
 name = "graphql-cli"
-version = "0.2.7"
+version = "0.2.8"
 dependencies = [
  "anyhow",
  "apollo-parser 0.8.7",
@@ -1438,7 +1438,7 @@ dependencies = [
 
 [[package]]
 name = "graphql-lsp"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "anyhow",
  "apollo-compiler",
@@ -1504,7 +1504,7 @@ dependencies = [
 
 [[package]]
 name = "graphql-mcp"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "anyhow",
  "glob",
