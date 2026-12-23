@@ -179,10 +179,18 @@ fn build_merged_schema(
                 builder = builder.add_ast(doc.ast);
             }
         } else {
-            let text = content.text(db);
             tracing::debug!(uri = ?uri, "Adding schema file to merge");
-            let mut parser = Parser::new();
-            parser.parse_into_schema_builder(text.as_ref(), uri.as_str(), &mut builder);
+            let ast = graphql_syntax::standalone_ast(db, content, metadata);
+            if ast.has_errors {
+                // A partial AST alone would lose the compiler's syntax diagnostics.
+                Parser::new().parse_into_schema_builder(
+                    content.text(db).as_ref(),
+                    uri.as_str(),
+                    &mut builder,
+                );
+            } else {
+                builder = builder.add_ast(&ast.document);
+            }
         }
     }
 
