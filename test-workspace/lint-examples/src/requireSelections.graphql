@@ -50,3 +50,14 @@ query GetUserViaFragmentWithoutId {
     ...UserName
   }
 }
+
+# Check each selection on User independently. Only the second one needs `id`.
+query GetTwoUsers {
+  first: user(id: "1") {
+    id
+    name
+  }
+  second: user(id: "2") {
+    name
+  }
+}
