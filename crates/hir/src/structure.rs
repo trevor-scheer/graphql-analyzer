@@ -1,6 +1,7 @@
 use apollo_compiler::ast;
 use apollo_compiler::Node;
 use graphql_base_db::FileId;
+use graphql_syntax::AstDocument;
 use std::sync::Arc;
 pub use text_size::{TextRange, TextSize};
 
@@ -341,37 +342,6 @@ fn name_range(name: &apollo_compiler::Name) -> TextRange {
         .unwrap_or_default()
 }
 
-/// Block context for embedded GraphQL extraction
-#[derive(Debug, Clone)]
-struct BlockContext {
-    /// Line offset in the original file (0-indexed)
-    line_offset: u32,
-    /// Byte offset in the original file
-    byte_offset: usize,
-    /// Source text of the block
-    source: Option<Arc<str>>,
-}
-
-impl BlockContext {
-    /// Create a new block context for pure GraphQL files (no offset, no source)
-    const fn pure_graphql() -> Self {
-        Self {
-            line_offset: 0,
-            byte_offset: 0,
-            source: None,
-        }
-    }
-
-    /// Create a new block context for embedded GraphQL
-    fn embedded(line_offset: u32, byte_offset: usize, source: Arc<str>) -> Self {
-        Self {
-            line_offset,
-            byte_offset,
-            source: Some(source),
-        }
-    }
-}
-
 /// Extract the file structure from a parsed syntax tree
 /// This only extracts structural information (names, signatures), not bodies
 #[salsa::tracked(returns(clone))]
@@ -381,28 +351,17 @@ pub fn file_structure(
     content: graphql_base_db::FileContent,
     metadata: graphql_base_db::FileMetadata,
 ) -> Arc<FileStructureData> {
-    let parse = graphql_syntax::parse(db, content, metadata);
-
     let mut type_defs = Vec::new();
     let mut operations = Vec::new();
     let mut fragments = Vec::new();
     let mut directive_defs = Vec::new();
 
-    for (block_idx, doc) in parse.documents().enumerate() {
-        // For embedded GraphQL (byte_offset > 0), include block context
-        // For pure GraphQL (byte_offset == 0), no block context needed
-        let block_ctx = if doc.byte_offset > 0 {
-            BlockContext::embedded(doc.line_offset, doc.byte_offset, Arc::from(doc.source))
-        } else {
-            BlockContext::pure_graphql()
-        };
-
+    for (block_idx, doc) in graphql_syntax::ast_documents(db, content, metadata).enumerate() {
         let first_type = type_defs.len();
         let first_directive = directive_defs.len();
         extract_from_document(
-            doc.ast,
+            &doc,
             file_id,
-            &block_ctx,
             &mut type_defs,
             &mut operations,
             &mut fragments,
@@ -490,26 +449,25 @@ fn map_schema_ranges(
 }
 
 fn extract_from_document(
-    document: &ast::Document,
+    doc: &AstDocument,
     file_id: FileId,
-    block_ctx: &BlockContext,
     type_defs: &mut Vec<TypeDef>,
     operations: &mut Vec<OperationStructure>,
     fragments: &mut Vec<FragmentStructure>,
     directive_defs: &mut Vec<DirectiveDef>,
 ) {
-    for definition in &document.definitions {
+    for definition in &doc.ast.definitions {
         match definition {
             ast::Definition::OperationDefinition(op) => {
                 operations.push(extract_operation_structure(
                     op,
                     file_id,
                     operations.len(),
-                    block_ctx,
+                    doc,
                 ));
             }
             ast::Definition::FragmentDefinition(frag) => {
-                fragments.push(extract_fragment_structure(frag, file_id, block_ctx));
+                fragments.push(extract_fragment_structure(frag, file_id, doc));
             }
             ast::Definition::ObjectTypeDefinition(obj) => {
                 type_defs.push(extract_object_type(obj, file_id));
@@ -560,7 +518,7 @@ fn extract_operation_structure(
     op: &Node<ast::OperationDefinition>,
     file_id: FileId,
     index: usize,
-    block_ctx: &BlockContext,
+    doc: &AstDocument,
 ) -> OperationStructure {
     let name = op.name.as_ref().map(|n| Arc::from(n.as_str()));
 
@@ -578,17 +536,6 @@ fn extract_operation_structure(
 
     let op_name_range = op.name.as_ref().map(name_range);
 
-    // For embedded GraphQL, include block context; for pure GraphQL, these are None
-    let (block_line_offset, block_byte_offset, block_source) = if block_ctx.source.is_some() {
-        (
-            Some(block_ctx.line_offset),
-            Some(block_ctx.byte_offset),
-            block_ctx.source.clone(),
-        )
-    } else {
-        (None, None, None)
-    };
-
     OperationStructure {
         name,
         operation_type,
@@ -597,30 +544,19 @@ fn extract_operation_structure(
         index,
         name_range: op_name_range,
         operation_range: node_range(op),
-        block_line_offset,
-        block_byte_offset,
-        block_source,
+        block_line_offset: doc.source.as_ref().map(|_| doc.line_offset),
+        block_byte_offset: doc.source.as_ref().map(|_| doc.byte_offset),
+        block_source: doc.source.clone(),
     }
 }
 
 fn extract_fragment_structure(
     frag: &Node<ast::FragmentDefinition>,
     file_id: FileId,
-    block_ctx: &BlockContext,
+    doc: &AstDocument,
 ) -> FragmentStructure {
     let name = Arc::from(frag.name.as_str());
     let type_condition = Arc::from(frag.type_condition.as_str());
-
-    // For embedded GraphQL, include block context; for pure GraphQL, these are None
-    let (block_line_offset, block_byte_offset, block_source) = if block_ctx.source.is_some() {
-        (
-            Some(block_ctx.line_offset),
-            Some(block_ctx.byte_offset),
-            block_ctx.source.clone(),
-        )
-    } else {
-        (None, None, None)
-    };
 
     FragmentStructure {
         name,
@@ -629,9 +565,9 @@ fn extract_fragment_structure(
         name_range: name_range(&frag.name),
         type_condition_range: name_range(&frag.type_condition),
         fragment_range: node_range(frag),
-        block_line_offset,
-        block_byte_offset,
-        block_source,
+        block_line_offset: doc.source.as_ref().map(|_| doc.line_offset),
+        block_byte_offset: doc.source.as_ref().map(|_| doc.byte_offset),
+        block_source: doc.source.clone(),
     }
 }
 
