@@ -60,16 +60,18 @@ The extension supports several configuration options in VS Code settings:
 
 ### Basic Settings
 
+In Restricted Mode, the extension ignores `graphql-analyzer.server.path` and `graphql-analyzer.server.env`, including user settings. After granting Workspace Trust, run **graphql-analyzer: Restart Language Server** to apply them.
+
 ```json
 {
-  // Logging verbosity (off, messages, verbose)
-  "graphql.trace.server": "off",
+  // Log LSP requests and responses
+  "graphql-analyzer.lsp.trace": false,
 
   // Custom path to LSP server binary (optional)
-  "graphql.server.path": "/path/to/graphql-lsp",
+  "graphql-analyzer.server.path": "/path/to/graphql-lsp",
 
   // Environment variables for LSP server
-  "graphql.server.env": {
+  "graphql-analyzer.server.env": {
     "RUST_LOG": "debug",
     "OTEL_TRACES_ENABLED": "1"
   }
@@ -202,7 +204,7 @@ If you need more control (e.g., for debugging the extension itself):
    export GRAPHQL_PATH=/custom/path/to/graphql
    ```
 
-   Or set `graphql.server.path` in VS Code settings.
+   Or set `graphql-analyzer.server.path` in VS Code settings.
 
 ### Testing
 
@@ -259,8 +261,8 @@ ls target/debug/graphql-lsp
 
 ```json
 {
-  "graphql.trace.server": "verbose",
-  "graphql.server.env": {
+  "graphql-analyzer.lsp.trace": true,
+  "graphql-analyzer.server.env": {
     "RUST_LOG": "debug"
   }
 }
@@ -296,7 +298,7 @@ extensions:
 
 ```json
 {
-  "graphql.server.env": {
+  "graphql-analyzer.server.env": {
     "OTEL_TRACES_ENABLED": "1",
     "RUST_LOG": "debug"
   }

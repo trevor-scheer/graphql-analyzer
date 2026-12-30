@@ -31,7 +31,11 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "Custom server path is disabled in untrusted workspaces"
+      "description": "%untrustedWorkspaces.description%",
+      "restrictedConfigurations": [
+        "graphql-analyzer.server.path",
+        "graphql-analyzer.server.env"
+      ]
     }
   },
   "main": "./out/extension.js",

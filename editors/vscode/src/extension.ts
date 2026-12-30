@@ -345,14 +345,16 @@ function syncTraceLevel(): void {
 
 async function startLanguageServer(context: ExtensionContext): Promise<void> {
   const config = workspace.getConfiguration("graphql-analyzer");
-  const customPath = config.get<string>("server.path");
+  // Even a user-level relative path can resolve to a workspace executable.
+  const trusted = workspace.isTrusted;
+  const customPath = trusted ? config.get<string>("server.path") : undefined;
+  const serverEnv = trusted ? config.get<Record<string, string>>("server.env") : undefined;
   const logLevel = config.get<string>("debug.logLevel") || "warn";
   const otel = getOtelConfig();
 
   const serverBinary = await findServerBinary(context, outputChannel, customPath);
   outputChannel.appendLine(`Using GraphQL LSP server: ${serverBinary}`);
 
-  const serverEnv = config.get<Record<string, string>>("server.env") || {};
   const otelEnv = buildOtelEnv(otel);
 
   if (otel.enabled) {
