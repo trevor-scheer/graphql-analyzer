@@ -91,7 +91,6 @@ impl DocumentSchemaLintRule for RequireSelectionsRuleImpl {
         project_files: ProjectFiles,
         options: Option<&serde_json::Value>,
     ) -> Vec<LintDiagnostic> {
-        let opts = RequireSelectionsOptions::from_json(options);
         let mut diagnostics = Vec::new();
         let parse = graphql_syntax::parse(db, content, metadata);
         if parse.has_errors() {
@@ -100,25 +99,6 @@ impl DocumentSchemaLintRule for RequireSelectionsRuleImpl {
 
         // Get schema types from HIR
         let schema_types = graphql_hir::schema_types(db, project_files);
-
-        // Build a map of type names to their required fields (from options) that exist
-        let mut types_with_required_fields: HashMap<String, Vec<String>> = HashMap::new();
-        for (type_name, type_def) in schema_types {
-            let required_fields: Vec<String> = match type_def.kind {
-                graphql_hir::TypeDefKind::Object | graphql_hir::TypeDefKind::Interface => opts
-                    .field_name
-                    .iter()
-                    .filter(|field| {
-                        // __typename is implicitly available on all object/interface types
-                        *field == "__typename"
-                            || type_def.fields.iter().any(|f| f.name.as_ref() == *field)
-                    })
-                    .cloned()
-                    .collect(),
-                _ => Vec::new(),
-            };
-            types_with_required_fields.insert(type_name.to_string(), required_fields);
-        }
 
         // Get all fragments from the project (for cross-file resolution)
         let all_fragments = graphql_hir::all_fragments(db, project_files);
@@ -131,10 +111,9 @@ impl DocumentSchemaLintRule for RequireSelectionsRuleImpl {
             db,
             project_files,
             schema_types,
-            types_with_required_fields: &types_with_required_fields,
             all_fragments,
             root_types: &root_types,
-            require_all_fields: opts.require_all_fields,
+            options: RequireSelectionsOptions::from_json(options),
         };
 
         for doc in parse.documents() {
@@ -237,16 +216,33 @@ struct CheckContext<'a> {
     db: &'a dyn graphql_hir::GraphQLHirDatabase,
     project_files: graphql_base_db::ProjectFiles,
     schema_types: &'a HashMap<Arc<str>, graphql_hir::TypeDef>,
-    types_with_required_fields: &'a HashMap<String, Vec<String>>,
     all_fragments: &'a HashMap<Arc<str>, graphql_hir::FragmentStructure>,
     root_types: &'a crate::schema_utils::RootTypeNames,
-    /// When `true`, each missing field emits its own diagnostic (AND semantics).
-    /// When `false` (default), one grouped diagnostic fires only when none of the
-    /// required fields are present in the selection set (OR semantics).
-    require_all_fields: bool,
+    options: RequireSelectionsOptions,
 }
 
 impl CheckContext<'_> {
+    fn required_fields(&self, parent: &str) -> Vec<String> {
+        if self.root_types.is_root_type(parent) {
+            return Vec::new();
+        }
+        let Some(ty) = self.schema_types.get(parent) else {
+            return Vec::new();
+        };
+        match ty.kind {
+            graphql_hir::TypeDefKind::Object | graphql_hir::TypeDefKind::Interface => self
+                .options
+                .field_name
+                .iter()
+                .filter(|field| {
+                    *field == "__typename" || ty.fields.iter().any(|f| f.name.as_ref() == *field)
+                })
+                .cloned()
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
     fn is_union(&self, name: &str) -> bool {
         self.schema_types
             .get(name)
@@ -265,17 +261,7 @@ fn check_selection_set(
     diagnostics: &mut Vec<LintDiagnostic>,
     doc: &graphql_syntax::DocumentRef<'_>,
 ) {
-    // Skip root operation types (Query/Mutation/Subscription) since they are
-    // singletons that don't benefit from cache normalization
-    let required_fields = if context.root_types.is_root_type(parent_type_name) {
-        Vec::new()
-    } else {
-        context
-            .types_with_required_fields
-            .get(parent_type_name)
-            .cloned()
-            .unwrap_or_default()
-    };
+    let required_fields = context.required_fields(parent_type_name);
 
     // Track which required fields are present in the selection
     let mut found_fields: HashSet<String> = HashSet::new();
@@ -496,7 +482,7 @@ fn check_selection_set(
     //   are selected. Any one being present satisfies the whole group.
     // - AND mode (requireAllFields): fire one diagnostic per individually missing
     //   field, matching upstream's `requireAllFields: true` behaviour.
-    let missing_fields: Vec<&String> = if context.require_all_fields {
+    let missing_fields: Vec<&String> = if context.options.require_all_fields {
         required_fields
             .iter()
             .filter(|f| !found_fields.contains(*f))
@@ -546,7 +532,7 @@ fn check_selection_set(
         format!(" or add to used fragment{frag_plural} {joined}")
     };
 
-    if context.require_all_fields {
+    if context.options.require_all_fields {
         // AND mode: one diagnostic per missing field.
         for missing_field in &missing_fields {
             let fix_label = format!("Add `{missing_field}` selection");
