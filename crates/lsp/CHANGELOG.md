@@ -2,6 +2,13 @@
 
 All notable changes to the GraphQL LSP will be documented in this file.
 
+## 0.2.8 (2026-12-30)
+
+### Fixes
+
+- Handle isolated language server requests and exit cleanly on shutdown ([#1187](https://github.com/trevor-scheer/graphql-analyzer/pull/1187))
+- Ignore custom language server paths and environment overrides in VS Code Restricted Mode ([GHSA-9vxm-xqff-6hfw](https://github.com/trevor-scheer/graphql-analyzer/security/advisories/GHSA-9vxm-xqff-6hfw))
+
 ## 0.2.7 (2026-12-23)
 
 ### Fixes
