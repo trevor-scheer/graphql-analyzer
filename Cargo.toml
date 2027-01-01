@@ -51,7 +51,7 @@ apollo-compiler = { git = "https://github.com/trevor-scheer/apollo-rs.git", bran
 tokio = { version = "1.48", features = ["macros", "rt-multi-thread"] }
 
 # LSP
-lsp-server = "0.7"
+lsp-server = "0.10"
 lsp-types = "0.97"
 crossbeam-channel = "0.5"
 threadpool = "1.8"
