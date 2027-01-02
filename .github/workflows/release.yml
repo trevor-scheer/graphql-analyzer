@@ -74,7 +74,7 @@ jobs:
 
       - name: Install cross
         if: matrix.cross
-        uses: taiki-e/install-action@842b69b1173e2793b09a738328216224b3d3129b # cross
+        uses: taiki-e/install-action@7872a7a7f194f3a568a79060903c6b7a7d4df6da # cross
         with:
           tool: cross
 
@@ -248,7 +248,7 @@ jobs:
           shared-key: "release-core-${{ matrix.target }}"
 
       - name: Setup mise + pnpm
-        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        uses: jdx/mise-action@bc30249b41c81d3b2b854c6d75811b645312ae9f # v5.9.1
         with:
           experimental: true
 
